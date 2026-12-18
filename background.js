@@ -492,12 +492,14 @@ async function findExistingTab(fav) {
 }
 
 let lastTabSettings = '';
-async function applyTabSettings(state, tabId) {
+async function applyTabSettings(state, tabId, force) {
   // Inclui o canal atual: ao trocar de live (raid/fechamento), reaplica
   // o mudo na mesma aba. Sem isso, a live nova da raid abria desmutada.
+  // Com force, reaplica mesmo se a assinatura for igual: a navegação
+  // para a live nova pode desfazer o mudo depois da primeira aplicação.
   const signature = tabId + '|' + (state.runtime.currentKey || '') + '|' +
     !!state.settings.muteTab + '|' + !!state.settings.pinTab;
-  if (signature === lastTabSettings) return;
+  if (!force && signature === lastTabSettings) return;
   lastTabSettings = signature;
   try {
     await chrome.tabs.update(tabId, {
@@ -639,13 +641,13 @@ async function evaluateInternal(reason) {
       await saveState(state); // registra antes de navegar p/ o onUpdated ignorar
 
       if (tab) {
-        tab = await chrome.tabs.update(tab.id, { url });
+        tab = await chrome.tabs.update(tab.id, { url, muted: !!state.settings.muteTab, pinned: !!state.settings.pinTab });
       } else {
         tab = await findExistingTab(candidate.fav);
         if (tab) {
           const existingChannel = tab.url ? L.parseChannelUrl(tab.url) : null;
           if (!existingChannel || L.channelKey(existingChannel) !== candidate.key || !existingChannel.isRoot) {
-            tab = await chrome.tabs.update(tab.id, { url });
+            tab = await chrome.tabs.update(tab.id, { url, muted: !!state.settings.muteTab, pinned: !!state.settings.pinTab });
           }
         } else {
           tab = await chrome.tabs.create({
@@ -662,7 +664,7 @@ async function evaluateInternal(reason) {
       rt.currentTabId = tab.id;
     }
 
-    await applyTabSettings(state, rt.currentTabId);
+    await applyTabSettings(state, rt.currentTabId, previousKey !== candidate.key);
     startSession(state, candidate.key);
     if (previousKey !== candidate.key) {
       recordEvent(state, previousKey ? 'switch' : 'enter', candidate.key,
@@ -891,9 +893,22 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   });
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) {
     enqueue(() => handleTabUrlChanged(tabId, changeInfo.url));
+  }
+  // Rede de segurança do mudo: se a aba de lurk (em segundo plano)
+  // ficar audível ou terminar de carregar a live nova, muta de novo.
+  // Aba ativa não é tocada: se você trouxe pra frente e desmutou, manda você.
+  if (changeInfo.audible === true || changeInfo.status === 'complete') {
+    enqueue(async () => {
+      const state = await getState();
+      if (!state.settings.enabled || !state.settings.muteTab) return state;
+      if (tabId !== state.runtime.currentTabId) return state;
+      if (tab && tab.active) return state;
+      await applyTabSettings(state, tabId, true);
+      return state;
+    });
   }
 });
 

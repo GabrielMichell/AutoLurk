@@ -1,5 +1,11 @@
 # Changelog — AutoLurk
 
+## v1.7.1 — 18/12/2026
+- Correção reforçada do mudo: ao trocar de live (fechamento/raid),
+  a aba já navega mutada, o mudo é reaplicado à força após a troca,
+  qualquer som na aba de lurk em segundo plano é remutado na hora e
+  o player já nasce mutado com volume zero.
+
 ## v1.7.0 — 18/12/2026
 - Versão multi-navegador: pacote Chromium (Chrome, Edge, Brave,
   Opera, Opera GX, Vivaldi, Arc) e pacote Firefox (Firefox, Zen,

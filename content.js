@@ -169,7 +169,13 @@
   }
 
   function checkPlayer() {
-    if (!managed) return;
+    // Mesmo antes de o heartbeat confirmar que esta é a aba de lurk,
+    // se a sessão de qualidade mínima está ativa, esta aba nasceu como
+    // lurk: garante o mudo já, sem esperar a confirmação.
+    if (!managed) {
+      if (qualitySessionActive()) keepPlaying();
+      return;
+    }
     keepPlaying();
     // Varredura de texto do player só a cada 10s (tick par): raid também
     // é detectada pela mudança de URL, e offline pela verificação de

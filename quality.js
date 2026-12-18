@@ -27,6 +27,22 @@
     sessionStorage.setItem(SESSION_ACTIVE, '1');
     localStorage.setItem('video-quality', JSON.stringify({ default: '160p30' }));
 
+    // Mudo desde o primeiro instante: observa o player nascer e já
+    // muta o vídeo (e zera o volume), para a live nova nunca abrir
+    // com som enquanto o resto da extensão ainda está acordando.
+    var muteVideo = function () {
+      var videos = document.querySelectorAll('video');
+      for (var i = 0; i < videos.length; i++) {
+        if (!videos[i].muted) videos[i].muted = true;
+        if (videos[i].volume !== 0) videos[i].volume = 0;
+      }
+    };
+    muteVideo();
+    var observer = new MutationObserver(muteVideo);
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    // Depois de 1 minuto o content.js já assumiu o mudo no ciclo dele.
+    setTimeout(function () { observer.disconnect(); }, 60000);
+
     if (hasMarker) {
       // Tira o marcador da barra de endereços sem recarregar a página.
       history.replaceState(null, '', location.pathname + location.search);

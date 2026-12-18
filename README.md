@@ -1,13 +1,4 @@
-<p align="center">
-  <img src="docs/banner.svg" alt="AutoLurk" width="100%">
-</p>
-
-<p align="center">
-  <img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-1.7.0-9146ff">
-  <img alt="Navegadores" src="https://img.shields.io/badge/Chrome%20%7C%20Edge%20%7C%20Brave%20%7C%20Opera%20%7C%20Vivaldi%20%7C%20Firefox-multi--navegador-22d3ee">
-  <img alt="Manifest V3" src="https://img.shields.io/badge/Manifest-V3-ff4ecd">
-  <img alt="Sem login" src="https://img.shields.io/badge/login-n%C3%A3o%20pede-2ecc71">
-</p>
+# AutoLurk
 
 Extensão de navegador que mantém no **lurk** a sua live favorita online de maior prioridade,
 **sempre em segundo plano**, sem pedir login ou senha.
@@ -20,7 +11,7 @@ principal.
 
 ## ⬇️ Baixar a extensão pronta
 
-**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v1.7.0-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v1.7.0-firefox.zip)**
+**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v1.7.1-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v1.7.1-firefox.zip)**
 
 Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os arquivos do código-fonte ficam na raiz deste repositório (`manifest.json`, `background.js`, `content.js`, `options.html` etc.).
 
@@ -73,19 +64,6 @@ Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os 
 - **Economia de PC**: entre verificações a extensão dorme; a verificação
   é econômica (para de consultar favoritos quando a decisão já está
   tomada); fotos em cache por 7 dias; painel escondido não renderiza.
-
-| Recurso | O que faz |
-| --- | --- |
-| ❤️ Favoritos por prioridade | O primeiro online da lista fica no lurk; arraste os cards para reordenar |
-| 🔄 Troca automática | Live fechou ou deu raid? Troca sozinho para o próximo favorito, já mutado |
-| 🌙 Segundo plano de verdade | A aba de lurk nunca é trazida para a frente do que você está fazendo |
-| 📉 Qualidade mínima (160p) | Só na aba de lurk, para gastar pouquíssimo PC e internet |
-| 🔋 Economia automática | Ninguém online? Verifica só a cada 5 minutos |
-| 📥 Importar da Twitch | Traz os canais que você segue, mostrando só os online |
-| 💬 Mensagem automática | Manda `!lurk` (ou o texto que você quiser) ao entrar, com anti-spam |
-| 💰 Pontos e 🎁 drops | Resgate opcional do bônus de pontos e dos drops |
-| 📊 Estatísticas por canal | Horas, pontos e drops no geral e separados por canal |
-| 🌐 Multi-navegador | Pacote Chromium (Chrome/Edge/Brave/Opera/Vivaldi/Arc) e pacote Firefox |
 
 > Mensagem automática, resgate de pontos e resgate de drops são
 > automações que a Twitch pode considerar contrárias aos termos dela.
