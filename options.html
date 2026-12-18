@@ -41,6 +41,8 @@
             <span id="stat-online">0 online agora</span>
             <span class="sep">•</span>
             <span id="stat-next-check">verificação pausada</span>
+            <span class="sep">•</span>
+            <span id="stat-player">player: —</span>
           </p>
         </div>
       </div>
@@ -50,29 +52,12 @@
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="live-panel" hidden>
       <div class="section-head">
-        <h2>🔄 Importar e exportar canais</h2>
-        <p>Acesso rápido: traga os canais que você segue na Twitch ou salve sua lista em um arquivo.</p>
+        <h2>📺 Live no lurk (dentro do painel)</h2>
+        <p>A live roda aqui dentro, mutada e em 160p. Pode deixar esta aba aberta e esquecida: troca sozinha quando fechar ou der raid.</p>
       </div>
-      <div class="button-row">
-        <button id="import-follows-btn" class="btn" type="button">📥 Importar da Twitch</button>
-        <button id="export-backup-btn" class="btn" type="button">💾 Exportar backup</button>
-        <button id="import-backup-btn" class="btn" type="button">📂 Importar backup</button>
-        <input id="import-backup-file" type="file" accept="application/json,.json" hidden>
-        <button id="drops-check-btn" class="btn" type="button">🎁 Verificar drops agora</button>
-      </div>
-      <p id="import-status" class="hint"></p>
-      <div id="import-candidates" hidden>
-        <div class="button-row">
-          <button id="import-select-all" class="btn btn-small" type="button">✅ Selecionar todos</button>
-          <button id="import-select-none" class="btn btn-small" type="button">🧹 Limpar seleção</button>
-          <button id="import-add-btn" class="btn btn-primary btn-small" type="button">⭐ Adicionar selecionados</button>
-          <button id="import-toggle-all" class="btn btn-small" type="button">👀 Mostrar todos</button>
-          <button id="import-cancel-btn" class="btn btn-small" type="button">✖️ Cancelar</button>
-        </div>
-        <div id="import-list" class="import-list"></div>
-      </div>
+      <div id="live-frame-wrap"></div>
     </section>
 
     <section class="card">
@@ -91,7 +76,7 @@
       </form>
       <p id="add-error" class="error" hidden></p>
       <details class="bulk">
-        <summary>📋 Adicionar vários de uma vez</summary>
+        <summary>📋 Importar manualmente por link (um por linha)</summary>
         <p class="hint">Um canal ou link por linha, já na ordem de prioridade. Pode misturar Twitch e Kick.</p>
         <textarea id="bulk-input" rows="5" spellcheck="false"
           placeholder="https://www.twitch.tv/canal1&#10;canal2&#10;https://kick.com/canal3"></textarea>

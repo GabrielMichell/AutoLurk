@@ -142,10 +142,19 @@
     return patterns.some(function (p) { return p.test(text); });
   }
 
+  function realHidden() {
+    // quality.js mascara document.hidden para a Twitch carregar o
+    // player em segundo plano; a visibilidade real fica guardada.
+    if (typeof window.__autolurkRealHidden === 'boolean' && !document.hasFocus()) {
+      return true;
+    }
+    return document.hidden && !document.hasFocus();
+  }
+
   function keepPlaying() {
     // Só força o play com a aba em segundo plano. Se você trouxe a aba
     // para a frente e pausou, respeitamos sua pausa.
-    if (!document.hidden) return;
+    if (!realHidden()) return;
     var gate = document.querySelector(
       '[data-a-target="player-overlay-mature-accept"], ' +
       'button[data-a-target="content-classification-gate-overlay-start-watching-button"]'
@@ -159,6 +168,12 @@
     if (video && video.paused && !video.ended) {
       var playPromise = video.play();
       if (playPromise && playPromise.catch) playPromise.catch(function () {});
+      // Se o play direto for recusado, clica no botão de play do player.
+      var playBtn = document.querySelector(
+        '[data-a-target="player-play-pause-button"], ' +
+        'button[aria-label="Play"], button[aria-label="Reproduzir"]'
+      );
+      if (playBtn) playBtn.click();
     }
   }
 
@@ -245,7 +260,7 @@
     if (!(amount > 0 && amount <= 1000)) amount = 50;
     lastPointsClaimAt = Date.now();
     button.click();
-    sendMessage({ type: 'points-claimed', amount: amount });
+    sendMessage({ type: 'points-claimed', amount: amount, url: location.href });
   }
 
   /* ---------- mensagem automática no chat ---------- */
@@ -441,7 +456,7 @@
     autoMessageAttemptedUrl = location.href;
     if (chatInputText(input).trim()) return; // você está digitando: não mexe
 
-    sendMessage({ type: 'auto-message-request' }, function (decision) {
+    sendMessage({ type: 'auto-message-request', url: location.href }, function (decision) {
       if (!decision || !decision.send) return;
       sendChatMessage(decision.text, function (ok, detail) {
         sendMessage({ type: 'auto-message-result', ok: !!ok, detail: detail || '' });
@@ -453,6 +468,7 @@
 
   function runImportFollows() {
     var collected = new Set();
+    var onlineCollected = new Set();
     var stableRounds = 0;
     var rounds = 0;
     var startedAt = Date.now();
@@ -460,7 +476,16 @@
     function addLinks(scope, selector) {
       if (!scope) return;
       scope.querySelectorAll(selector).forEach(function (a) {
-        if (a.href) collected.add(a.href);
+        if (!a.href) return;
+        collected.add(a.href);
+        // A própria página já marca quem está ao vivo (selo AO VIVO,
+        // contagem de espectadores): ler daqui evita consultar canal
+        // por canal num serviço externo.
+        var label = (a.getAttribute('aria-label') || '') + ' ' + (a.textContent || '');
+        if (/ao vivo|live now|assistindo|watching|espectadores|viewers/i.test(label) ||
+            a.querySelector('[data-test-selector="live-indicator"], .live-indicator')) {
+          onlineCollected.add(a.href);
+        }
       });
     }
 
@@ -515,7 +540,8 @@
         clearInterval(timer);
         sendMessage({
           type: 'import-follows-result',
-          hrefs: Array.from(collected).slice(0, 1000)
+          hrefs: Array.from(collected).slice(0, 1000),
+          onlineHrefs: Array.from(onlineCollected).slice(0, 1000)
         });
       }
     }, 600);
@@ -569,9 +595,22 @@
 
   /* ---------- heartbeat / ciclo ---------- */
 
+  function playerState() {
+    var video = document.querySelector('video');
+    if (!video) return { exists: false };
+    return {
+      exists: true,
+      paused: !!video.paused,
+      muted: !!video.muted,
+      currentTime: Math.round(video.currentTime || 0),
+      readyState: video.readyState,
+      width: video.videoWidth || 0
+    };
+  }
+
   function heartbeat() {
     sendMessage(
-      { type: 'heartbeat', url: location.href, twitchLogin: detectTwitchLogin() },
+      { type: 'heartbeat', url: location.href, twitchLogin: detectTwitchLogin(), player: playerState() },
       function (response) {
         managed = !!(response && response.managed && response.enabled);
         if (response) {
@@ -612,18 +651,28 @@
       reapplyMinQuality();
       heartbeat();
     }
-    checkPlayer();        // play a cada 5s, texto a cada 10s
+    if (managed || qualitySessionActive()) checkPlayer();
     // Bônus aparece de tempos em tempos: conferir a cada 30s basta e
     // economiza varreduras no DOM da página da Twitch.
     if (tick % 6 === 0) checkPointsBonus();
     checkAutoMessage();   // mensagem ao entrar, se ativada
     // Aba de lurk: heartbeat a cada 15s. Outras abas da Twitch/Kick:
     // só a cada 60s, para não acordar a extensão à toa.
-    if (managed ? tick % 3 === 0 : tick % 12 === 0) heartbeat();
+    if (managed ? tick % 3 === 0 : tick % 60 === 0) heartbeat();
   }, 5000);
 
   var login = detectTwitchLogin();
   if (login) sendMessage({ type: 'account-detected', login: login });
   scheduleQualityRestore();
   heartbeat();
+
+  // Logo depois de abrir/trocar de live, confere o play a cada 2s
+  // durante o primeiro minuto, para a live não ficar parada esperando
+  // você clicar na aba. Depois volta ao ciclo normal de 5s.
+  var fastRounds = 0;
+  var fastTimer = setInterval(function () {
+    fastRounds += 1;
+    if (fastRounds > 30) { clearInterval(fastTimer); return; }
+    if (managed || qualitySessionActive()) keepPlaying();
+  }, 2000);
 })();

@@ -27,6 +27,24 @@
     sessionStorage.setItem(SESSION_ACTIVE, '1');
     localStorage.setItem('video-quality', JSON.stringify({ default: '160p30' }));
 
+    // A Twitch segura o carregamento do player em aba escondida.
+    // Nesta aba (que nasceu como lurk), dizemos à página que ela está
+    // visível, para a live carregar de verdade em segundo plano.
+    // Guardamos a visibilidade real para o content.js respeitar sua
+    // pausa quando você trouxer a aba para a frente.
+    try {
+      window.__autolurkRealHidden = document.hidden;
+      document.addEventListener('visibilitychange', function () {
+        // O evento dispara com o valor real antes da nossa máscara
+        // ser consultada de novo pelo content.js via hasFocus.
+        window.__autolurkRealHidden = !document.hasFocus() && document.visibilityState !== 'visible'
+          ? true : window.__autolurkRealHidden;
+      }, true);
+      Object.defineProperty(document, 'hidden', { get: function () { return false; } });
+      Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; } });
+      document.hasFocus = function () { return true; };
+    } catch (e) { /* sem máscara: segue normal */ }
+
     // Mudo desde o primeiro instante, sem pesar na página: observa
     // só até o player nascer (com freio de 500ms entre varreduras,
     // porque a Twitch muda o DOM o tempo todo) e desliga em seguida.

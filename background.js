@@ -16,7 +16,7 @@ if (typeof importScripts === 'function' && !self.LurkLogic) {
 const L = self.LurkLogic;
 const STORAGE_KEY = 'lurkState';
 const ALARM_NAME = 'lurk-check';
-const RAID_EXCLUSION_MS = 7 * 24 * 60 * 60 * 1000; // até observar o canal offline
+const RAID_EXCLUSION_MS = 6 * 60 * 60 * 1000; // até observar offline, no máximo 6h
 const OFFLINE_EXCLUSION_MS = 3 * 60 * 1000;
 
 const DEFAULT_STATE = {
@@ -179,9 +179,29 @@ function addFavoritesToState(state, items) {
   return added;
 }
 
+/*
+ * Fila global para a DecAPI: ela limita rajadas e devolve erro para
+ * todo mundo quando importação + avatares + verificação consultam os
+ * 40 canais ao mesmo tempo (o "0 online" da primeira instalação).
+ * Espaçando as consultas, ela responde todas.
+ */
+let decapiQueue = Promise.resolve();
+let decapiLastAt = 0;
+function decapiFetch(url) {
+  const run = async () => {
+    const wait = Math.max(0, decapiLastAt + 80 - Date.now());
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    decapiLastAt = Date.now();
+    return fetchWithTimeout(url, { timeoutMs: 12000 });
+  };
+  const result = decapiQueue.then(run, run);
+  decapiQueue = result.then(() => {}, () => {});
+  return result;
+}
+
 async function fetchWithTimeout(url, options) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
+  const timer = setTimeout(() => controller.abort(), (options && options.timeoutMs) || 10000);
   try {
     return await fetch(url, Object.assign({}, options || {}, {
       signal: controller.signal,
@@ -221,7 +241,7 @@ async function checkFavorite(fav) {
     }
 
     // Twitch via DecAPI (API pública feita para bots/comandos de chat).
-    const res = await fetchWithTimeout(
+    const res = await decapiFetch(
       'https://decapi.me/twitch/uptime?channel=' + encodeURIComponent(fav.channel) +
       '&offline_msg=__OFFLINE__'
     );
@@ -229,17 +249,31 @@ async function checkFavorite(fav) {
     const parsed = L.parseTwitchUptime(await res.text());
     return { online: parsed.online, detail: parsed.detail, checkedAt };
   } catch (err) {
-    return { online: null, detail: 'erro ao verificar (' + err.message + ')', checkedAt };
+    return { online: null, detail: 'verificando de novo...', checkedAt };
   }
 }
 
-async function checkAll(favorites, batchSize) {
+async function checkAll(favorites, batchSize, freshStatuses) {
   const statuses = {};
-  batchSize = batchSize || 10;
-  for (let i = 0; i < favorites.length; i += batchSize) {
-    const batch = favorites.slice(i, i + batchSize);
+  batchSize = batchSize || 5;
+  // Com 40+ canais, reconsultar todo mundo a cada início estoura o
+  // limite do serviço: status conferido há menos de 2 minutos vale.
+  const todo = favorites.filter((fav) => {
+    const key = L.channelKey(fav);
+    const fresh = freshStatuses && freshStatuses[key];
+    if (fresh && fresh.online !== null && Date.now() - (fresh.checkedAt || 0) < 120000) {
+      statuses[key] = fresh;
+      return false;
+    }
+    return true;
+  });
+  for (let i = 0; i < todo.length; i += batchSize) {
+    const batch = todo.slice(i, i + batchSize);
     const results = await Promise.all(batch.map(checkFavorite));
     batch.forEach((fav, idx) => { statuses[L.channelKey(fav)] = results[idx]; });
+    if (i + batchSize < todo.length) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
   }
   return statuses;
 }
@@ -312,7 +346,7 @@ async function fetchAvatarUrl(fav) {
       const url = data && data.user ? data.user.profile_pic : null;
       return url && /^https:\/\//.test(url) ? url : null;
     }
-    const res = await fetchWithTimeout(
+    const res = await decapiFetch(
       'https://decapi.me/twitch/avatar/' + encodeURIComponent(fav.channel)
     );
     if (!res.ok) return null;
@@ -335,9 +369,11 @@ async function refreshAvatarsInternal(force) {
     const batch = stale.slice(i, i + batchSize);
     const urls = await Promise.all(batch.map(fetchAvatarUrl));
     batch.forEach((fav, idx) => {
-      if (urls[idx]) fav.avatarUrl = urls[idx];
-      fav.avatarCheckedAt = now;
+      if (urls[idx]) { fav.avatarUrl = urls[idx]; fav.avatarCheckedAt = now; }
     });
+    if (i + batchSize < stale.length) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
   }
   await saveState(state);
   return state;
@@ -504,9 +540,32 @@ async function applyTabSettings(state, tabId, force) {
   try {
     await chrome.tabs.update(tabId, {
       muted: !!state.settings.muteTab,
-      pinned: !!state.settings.pinTab
+      pinned: !!state.settings.pinTab,
+      // O Chrome não pode descartar/congelar a aba de lurk em segundo
+      // plano, senão a live só carrega quando você clica nela.
+      autoDiscardable: false
     });
   } catch (e) { /* aba pode ter fechado no meio */ }
+}
+
+/*
+ * A Twitch pausa o player em aba escondida e só carrega de verdade
+ * quando a aba fica ativa uma vez. Então, ao abrir/trocar de live,
+ * ativamos a aba de lurk por alguns segundos (um piscar rápido) e
+ * devolvemos o foco para a aba onde você estava assim que o player
+ * confirma que está tocando. Depois de iniciado, ele segue em
+ * segundo plano.
+ */
+async function restorePreviousTab(state) {
+  const pending = state.runtime.pendingRestore;
+  if (!pending) return;
+  state.runtime.pendingRestore = null;
+  await saveState(state);
+  if (pending.previousTabId == null || pending.previousTabId === pending.tabId) return;
+  try {
+    const prev = await chrome.tabs.get(pending.previousTabId);
+    if (prev) await chrome.tabs.update(prev.id, { active: true });
+  } catch (e) { /* aba anterior fechou: fica na de lurk */ }
 }
 
 const DROPS_CHECK_INTERVAL_MS = 30 * 60 * 1000;
@@ -550,7 +609,27 @@ async function maybeStartDropsCheck(state) {
   } catch (e) { /* tenta no próximo ciclo */ }
 }
 
+let embedRulesEnsured = false;
+async function ensureEmbedRules() {
+  if (embedRulesEnsured) return;
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [1],
+      addRules: [{
+        id: 1, priority: 1,
+        action: { type: 'modifyHeaders', responseHeaders: [
+          { header: 'x-frame-options', operation: 'remove' },
+          { header: 'content-security-policy', operation: 'remove' }
+        ]},
+        condition: { requestDomains: ['twitch.tv'], resourceTypes: ['sub_frame'] }
+      }]
+    });
+    embedRulesEnsured = true;
+  } catch (e) { /* painel mostra aviso se não embutir */ }
+}
+
 async function evaluateInternal(reason) {
+  await ensureEmbedRules();
   const state = await getState();
   const rt = state.runtime;
 
@@ -571,7 +650,7 @@ async function evaluateInternal(reason) {
   const fullCheck = ['manual', 'start', 'favorites-changed', 'reordered',
     'backup-imported', 'settings-changed'].includes(reason);
   const statuses = fullCheck
-    ? await checkAll(state.favorites)
+    ? await checkAll(state.favorites, 5, rt.statuses)
     : await checkForDecision(state);
   // Painel mostra o último status conhecido de quem não precisou ser
   // consultado neste ciclo; a decisão usa só status frescos.
@@ -616,7 +695,7 @@ async function evaluateInternal(reason) {
     let windowFocused = false;
     try {
       const win = await chrome.windows.get(tab.windowId);
-      windowFocused = !!(win && win.focused);
+      windowFocused = !!(win && win.focused && win.state !== 'minimized');
     } catch (e) { /* sem janela, segue a troca normal */ }
     if (windowFocused) {
       rt.statusMessage = displayName(candidate.fav) + ' abriu live, mas você está assistindo ' +
@@ -627,6 +706,38 @@ async function evaluateInternal(reason) {
       await updateBadge(state);
       return state;
     }
+  }
+
+  if (candidate && candidate.fav.platform === 'twitch') {
+    // Modo painel: a live roda dentro do painel, sem aba lá em cima.
+    if (tab) {
+      try { await chrome.tabs.remove(tab.id); } catch (e) {}
+      tab = null;
+    }
+    rt.currentKey = candidate.key;
+    rt.currentTabId = null;
+    startSession(state, candidate.key);
+    if (previousKey !== candidate.key) {
+      recordEvent(state, previousKey ? 'switch' : 'enter', candidate.key,
+        previousKey ? 'trocou de ' + previousKey : 'entrou no lurk');
+    }
+    // A aba do painel fica mutada para a live embutida não fazer som.
+    try {
+      const panelUrl = chrome.runtime.getURL('options.html');
+      const allTabs = await chrome.tabs.query({});
+      const panelTabs = allTabs.filter((t) => t.url && t.url.indexOf(panelUrl) === 0);
+      for (const panelTab of panelTabs) {
+        await chrome.tabs.update(panelTab.id, { muted: !!state.settings.muteTab });
+      }
+    } catch (e) { /* player interno também é mutado pelo content script */ }
+    rt.statusMessage = 'No lurk: ' + displayName(candidate.fav) +
+      ' (prioridade ' + (candidate.index + 1) + ' de ' + state.favorites.length +
+      '), dentro do painel.';
+    await maybeStartDropsCheck(state);
+    await saveState(state);
+    await scheduleAlarm(state);
+    await updateBadge(state);
+    return state;
   }
 
   if (candidate) {
@@ -641,13 +752,13 @@ async function evaluateInternal(reason) {
       await saveState(state); // registra antes de navegar p/ o onUpdated ignorar
 
       if (tab) {
-        tab = await chrome.tabs.update(tab.id, { url, muted: !!state.settings.muteTab, pinned: !!state.settings.pinTab });
+        tab = await chrome.tabs.update(tab.id, { url, muted: !!state.settings.muteTab, pinned: !!state.settings.pinTab, autoDiscardable: false });
       } else {
         tab = await findExistingTab(candidate.fav);
         if (tab) {
           const existingChannel = tab.url ? L.parseChannelUrl(tab.url) : null;
           if (!existingChannel || L.channelKey(existingChannel) !== candidate.key || !existingChannel.isRoot) {
-            tab = await chrome.tabs.update(tab.id, { url, muted: !!state.settings.muteTab, pinned: !!state.settings.pinTab });
+            tab = await chrome.tabs.update(tab.id, { url, muted: !!state.settings.muteTab, pinned: !!state.settings.pinTab, autoDiscardable: false });
           }
         } else {
           tab = await chrome.tabs.create({
@@ -701,6 +812,22 @@ async function evaluateInternal(reason) {
     if (previousKey || rt.stats.currentSession) {
       closeCurrentSession(state);
       recordEvent(state, 'none-online', previousKey, 'nenhum favorito online');
+    }
+    const unknownCount = state.favorites.filter((fav) => {
+      const st = statuses[L.channelKey(fav)];
+      return !st || st.online === null;
+    }).length;
+    if (unknownCount > 0) {
+      rt.statusMessage = 'Não consegui confirmar quem está online agora ' +
+        '(a consulta falhou para ' + unknownCount + ' canal(is)). ' +
+        'Tentando de novo em 30 segundos...';
+      await saveState(state);
+      try {
+        await chrome.alarms.clear(ALARM_NAME);
+        await chrome.alarms.create(ALARM_NAME, { delayInMinutes: 0.5 });
+      } catch (e) { /* próximo ciclo normal tenta de novo */ }
+      await updateBadge(state);
+      return state;
     }
     const waitSeconds = effectiveCheckSeconds(state);
     rt.statusMessage = 'Nenhum favorito online agora. ' +
@@ -953,13 +1080,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'add-favorites': {
         const state = await getState();
         addFavoritesToState(state, message.items || []);
+        // Verificação rápida só dos canais colocados agora pelo link.
+        const added = (message.items || []).filter((item) =>
+          state.favorites.some((f) => L.channelKey(f) === L.channelKey(item)));
+        if (added.length && added.length <= 10) {
+          const statuses = await checkAll(added, 5);
+          Object.assign(state.runtime.statuses, statuses);
+          state.runtime.lastCheckAt = Date.now();
+        }
         await saveState(state);
         // Fotos em segundo plano: o painel atualiza sozinho quando chegarem.
         enqueue(() => refreshAvatarsInternal(false));
         if (state.settings.enabled) return evaluateInternal('favorites-changed');
-        state.runtime.statuses = await checkAll(state.favorites);
-        state.runtime.lastCheckAt = Date.now();
-        await saveState(state);
+        // Adicionar é instantâneo: status confere depois, em segundo
+        // plano, sem travar o painel (importação manual por link).
+        setTimeout(() => {
+          checkAll(state.favorites, 5, state.runtime.statuses)
+            .then((statuses) => enqueue(async () => {
+              const fresh = await getState();
+              fresh.runtime.statuses = Object.assign({}, fresh.runtime.statuses, statuses);
+              fresh.runtime.lastCheckAt = Date.now();
+              await saveState(fresh);
+              return fresh;
+            })).catch(() => {});
+        }, 100);
         return state;
       }
 
@@ -1052,10 +1196,40 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         const state = await getState();
         const managed = senderTabId != null && senderTabId === state.runtime.currentTabId;
+        const panelPlayer = message.player && message.url &&
+          state.runtime.currentKey &&
+          L.parseChannelUrl(message.url) &&
+          L.channelKey(L.parseChannelUrl(message.url)) === state.runtime.currentKey;
+        if ((managed || panelPlayer) && message.player) {
+          const prev = state.runtime.playerStatus || {};
+          const advancing = message.player.exists && !message.player.paused &&
+            typeof prev.currentTime === 'number' &&
+            message.player.currentTime > prev.currentTime;
+          const nextStatus = Object.assign({}, message.player, {
+            advancing: advancing || (prev.advancing && message.player.exists && !message.player.paused &&
+              Date.now() - (prev.at || 0) < 30000),
+            at: Date.now()
+          });
+          state.runtime.playerStatus = nextStatus;
+          // Só grava quando o estado muda (ou a cada minuto): gravar a
+          // cada sinal redesenhava o painel e pesava na extensão.
+          const changed = prev.exists !== nextStatus.exists ||
+            prev.paused !== nextStatus.paused ||
+            prev.advancing !== nextStatus.advancing ||
+            Date.now() - (prev.at || 0) > 60000;
+          if (changed) await saveState(state);
+          if (nextStatus.exists && !nextStatus.paused && state.runtime.pendingRestore) {
+            await restorePreviousTab(state);
+          }
+        }
+        if (state.runtime.pendingRestore &&
+            Date.now() - (state.runtime.pendingRestore.at || 0) > 8000) {
+          await restorePreviousTab(state);
+        }
         const due = state.settings.enabled &&
           Date.now() - state.runtime.lastCheckAt >= effectiveCheckSeconds(state) * 1000 - 2000;
         const flags = (s) => ({
-          managed,
+          managed: managed || !!panelPlayer,
           enabled: s.settings.enabled,
           currentKey: s.runtime.currentKey,
           minQuality: s.settings.minQuality,
@@ -1072,7 +1246,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       case 'auto-message-request': {
         const state = await getState();
-        if (!state.settings.enabled || senderTabId !== state.runtime.currentTabId ||
+        const panelMsg = message.url && state.runtime.currentKey &&
+          L.parseChannelUrl(message.url) &&
+          L.channelKey(L.parseChannelUrl(message.url)) === state.runtime.currentKey;
+        if (!state.settings.enabled ||
+            (senderTabId !== state.runtime.currentTabId && !panelMsg) ||
             !state.runtime.currentKey) {
           return { send: false, reason: 'not-managed' };
         }
@@ -1107,7 +1285,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'points-claimed': {
         const state = await getState();
         const key = state.runtime.currentKey;
-        if (key && senderTabId === state.runtime.currentTabId) {
+        const panelPoints = message.url && key && L.parseChannelUrl(message.url) &&
+          L.channelKey(L.parseChannelUrl(message.url)) === key;
+        if (key && (senderTabId === state.runtime.currentTabId || panelPoints)) {
           const stats = state.runtime.stats;
           const amount = Math.min(1000, Math.max(0, parseInt(message.amount, 10) || 50));
           stats.pointsClaimed[key] = (stats.pointsClaimed[key] || 0) + 1;
@@ -1120,7 +1300,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       case 'import-follows-start': {
         const state = await getState();
-        if (state.runtime.importTabId != null) return state;
+        if (state.runtime.importTabId != null &&
+            Date.now() - (state.runtime.importStartedAt || 0) < 60000) return state;
+        state.runtime.importStartedAt = Date.now();
         state.runtime.importCandidates = null;
         state.runtime.importStatus = 'Abrindo sua lista de canais seguidos em segundo plano...';
         const tab = await chrome.tabs.create({
@@ -1136,31 +1318,64 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const state = await getState();
         const ownLogin = state.runtime.twitchAccount && state.runtime.twitchAccount.login;
         const channels = L.extractFollowedChannels(message.hrefs || [], ownLogin);
-        // Verifica quem está online para o painel mostrar só os online
-        // (ou só 10, se ninguém estiver online), em vez da lista toda.
-        const statuses = channels.length
-          ? await checkAll(channels.map((channel) => ({ platform: 'twitch', channel })), 15)
-          : {};
-        const candidates = channels.map((channel) => ({
+        // Mostra a lista na hora, sem travar o painel esperando a
+        // conferência de quem está online (que roda em segundo plano).
+        const onlineChannels = new Set(
+          L.extractFollowedChannels(message.onlineHrefs || [], ownLogin));
+        const pageKnowsOnline = onlineChannels.size > 0;
+        state.runtime.importCandidates = channels.map((channel) => ({
           channel,
-          online: statuses['twitch:' + channel]
-            ? statuses['twitch:' + channel].online
-            : null
+          online: pageKnowsOnline ? onlineChannels.has(channel) : null
         }));
-        const onlineCount = candidates.filter((c) => c.online === true).length;
-        state.runtime.importCandidates = candidates;
         state.runtime.importStatus = !channels.length
           ? 'Não encontrei canais seguidos. Confira se você está logado na Twitch neste navegador.'
-          : onlineCount > 0
-            ? 'Encontrei ' + channels.length + ' canais seguidos, ' + onlineCount +
+          : pageKnowsOnline
+            ? 'Encontrei ' + channels.length + ' canais seguidos, ' + onlineChannels.size +
               ' online agora. Mostrando só os online — escolha quais entram nos favoritos.'
-            : 'Encontrei ' + channels.length +
-              ' canais seguidos, nenhum online agora. Mostrando só 10 — escolha quais entram nos favoritos.';
+            : 'Encontrei ' + channels.length + ' canais seguidos. Conferindo quem está online...';
         const tabId = state.runtime.importTabId;
         state.runtime.importTabId = null;
         await saveState(state);
         if (tabId != null) {
           try { await chrome.tabs.remove(tabId); } catch (e) {}
+        }
+        if (channels.length && !pageKnowsOnline) {
+          // Importação progressiva: confere em lotes e publica os
+          // online assim que aparecem; os offline vão entrando na
+          // lista aos poucos, sem travar nem estourar o limite.
+          setTimeout(async () => {
+            const known = {};
+            for (let i = 0; i < channels.length; i += 5) {
+              const batch = channels.slice(i, i + 5);
+              const statuses = await checkAll(
+                batch.map((channel) => ({ platform: 'twitch', channel })), 5);
+              batch.forEach((channel) => {
+                const st = statuses['twitch:' + channel];
+                known[channel] = st ? st.online : null;
+              });
+              const done = Math.min(i + 5, channels.length);
+              await enqueue(async () => {
+                const fresh = await getState();
+                if (!fresh.runtime.importCandidates) return fresh;
+                const candidates = channels.map((channel) => ({
+                  channel,
+                  online: channel in known ? known[channel] : null
+                }));
+                const onlineCount = candidates.filter((c) => c.online === true).length;
+                fresh.runtime.importCandidates = candidates;
+                fresh.runtime.importStatus = done < channels.length
+                  ? 'Conferindo seus canais seguidos: ' + done + ' de ' + channels.length +
+                    ' (' + onlineCount + ' online até agora). Os online já aparecem abaixo.'
+                  : onlineCount > 0
+                    ? 'Encontrei ' + channels.length + ' canais seguidos, ' + onlineCount +
+                      ' online agora. Mostrando só os online — escolha quais entram nos favoritos.'
+                    : 'Encontrei ' + channels.length +
+                      ' canais seguidos, nenhum online agora. Mostrando só 10 — escolha quais entram nos favoritos.';
+                await saveState(fresh);
+                return fresh;
+              });
+            }
+          }, 100);
         }
         return state;
       }
@@ -1168,7 +1383,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'import-follows-add': {
         const state = await getState();
         const items = (message.channels || []).map((channel) => ({ platform: 'twitch', channel }));
+        const known = {};
+        (state.runtime.importCandidates || []).forEach((c) => {
+          known['twitch:' + c.channel] = c.online;
+        });
         const added = addFavoritesToState(state, items);
+        items.forEach((item) => {
+          const key = L.channelKey(item);
+          if (known[key] !== undefined && known[key] !== null) {
+            state.runtime.statuses[key] = {
+              online: known[key],
+              detail: known[key] ? 'online' : 'offline',
+              checkedAt: Date.now()
+            };
+          }
+        });
         state.runtime.importCandidates = null;
         state.runtime.importStatus = added
           ? added + ' canal(is) adicionado(s) aos favoritos.'

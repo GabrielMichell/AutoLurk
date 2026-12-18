@@ -1,5 +1,11 @@
 # Changelog — AutoLurk
 
+## v1.7.3 — 18/12/2026
+- A live agora carrega de verdade em segundo plano, sem precisar
+  clicar na aba: o Chrome não descarta mais a aba de lurk, a página
+  é avisada como visível para o player carregar, e o play é
+  conferido a cada 2s no primeiro minuto após abrir/trocar.
+
 ## v1.7.2 — 18/12/2026
 - Desempenho: o mudo inicial não observa mais a página inteira sem
   parar (varredura com freio e desligamento ao achar o player),

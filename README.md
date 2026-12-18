@@ -1,7 +1,7 @@
 # AutoLurk
 
 Extensão de navegador que mantém no **lurk** a sua live favorita online de maior prioridade,
-**sempre em segundo plano**, sem pedir login ou senha.
+**dentro do próprio painel**, mutada e em 160p, sem pedir login ou senha.
 
 Clique no ícone da extensão e abre o **painel de configuração** numa aba
 própria: cards com a foto de cada canal, prévia da live de quem está
@@ -11,7 +11,7 @@ principal.
 
 ## ⬇️ Baixar a extensão pronta
 
-**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v1.7.2-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v1.7.2-firefox.zip)**
+**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.0.4-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.0.4-firefox.zip)**
 
 Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os arquivos do código-fonte ficam na raiz deste repositório (`manifest.json`, `background.js`, `content.js`, `options.html` etc.).
 
@@ -25,14 +25,14 @@ Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os 
 
 1. Você monta a lista de canais favoritos **na ordem de prioridade**
    (Twitch e/ou Kick, pode misturar; dá para colar vários links de uma vez
-   ou importar os canais que você já segue na Twitch).
+   colando o link da live — ela verifica na hora se está online).
 2. Ao iniciar, a extensão verifica quem está online e abre, numa aba
-   **em segundo plano e mutada**, o primeiro favorito online da lista.
+   **dentro do painel e mutada**, o primeiro favorito online da lista.
    Essa aba nunca é trazida para a frente do que você está fazendo.
 3. Se essa live **fechar** ou der **raid** para outro canal, a extensão
    troca a aba escondida automaticamente para o próximo favorito online
    — já mutada, sem seguir a raid.
-4. Se ninguém estiver online, ela fecha a aba de lurk e continua
+4. Se ninguém estiver online, ela limpa a live do painel e continua
    verificando. Com a **economia automática** ligada (padrão), nesse
    estado ela verifica só a cada 5 minutos; quando alguém abre live,
    volta ao ritmo escolhido no painel.
@@ -46,11 +46,11 @@ Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os 
   lives online, status ao vivo/offline e ícones em tudo.
 - **Favoritos em ordem de prioridade**, reordenáveis arrastando os cards.
   O painel mostra os 10 primeiros, com botão para mostrar todos.
-- **Importar canais seguidos da Twitch** (mostra só os online; se
-  ninguém estiver online, mostra 10) e **exportar/importar backup**
+- **Adicionar pelo link da live**, com verificação imediata de online
+  (um por um ou vários links, um por linha)
   em JSON, tudo no topo do painel.
 - **Qualidade mínima no lurk (160p)** na Twitch, ligada por padrão e
-  só na aba de lurk — as lives que você assiste de verdade não são
+  só na live do painel — as lives que você assiste de verdade não são
   afetadas.
 - **Mensagem automática ao entrar na live** (desligada por padrão):
   texto configurável (padrão: `!lurk`), uma vez por entrada, com
@@ -72,7 +72,7 @@ Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os 
 ## Sem login, sem senha
 
 A extensão **nunca pede login ou senha** e não lê token de sessão.
-Ela usa a Twitch/Kick **já logadas neste navegador**: a aba de lurk é
+Ela usa a Twitch/Kick **já logadas neste navegador**: a live do painel é
 uma aba normal do seu navegador, então o lurk conta como a sua conta.
 O painel mostra qual conta da Twitch foi detectada (apenas o cookie
 público `login`, que guarda só o nome de usuário).
@@ -134,7 +134,7 @@ perfil do navegador e deixe o navegador aberto.
   `/twitch/avatar`). Nenhuma senha, token ou chave é usada.
 - **Kick**: endpoint público do canal em `kick.com`.
 - **Raid/fechamento**: além da verificação periódica, a extensão observa
-  a aba de lurk (banner de raid, tela de offline, redirecionamento)
+  a live do painel (banner de raid, tela de offline, redirecionamento)
   para trocar mais rápido.
 
 ## Limitações honestas
@@ -147,7 +147,7 @@ perfil do navegador e deixe o navegador aberto.
 - Se a DecAPI ou o endpoint da Kick saírem do ar, a extensão mantém a
   aba atual e continua tentando; ela não fecha sua live por erro.
 - A qualidade mínima de 160p vale para a Twitch; na Kick ela não é forçada.
-- Importar seguidos e verificar drops dependem do layout atual das
+- Verificar drops depende do layout atual das
   páginas da Twitch.
 
 ## Licença

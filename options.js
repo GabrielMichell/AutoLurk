@@ -11,6 +11,9 @@
     statFavorites: document.getElementById('stat-favorites'),
     statOnline: document.getElementById('stat-online'),
     statNext: document.getElementById('stat-next-check'),
+    statPlayer: document.getElementById('stat-player'),
+    livePanel: document.getElementById('live-panel'),
+    liveFrameWrap: document.getElementById('live-frame-wrap'),
     onlineSummary: document.getElementById('online-summary'),
     grid: document.getElementById('favorites-grid'),
     favoritesToggleAll: document.getElementById('favorites-toggle-all'),
@@ -83,7 +86,7 @@
     if (fav.platform === 'kick') return st.thumbnailUrl || null;
     // Prévia pública da Twitch, atualizada no máximo 1x por minuto e
     // só com este painel visível (ver render()).
-    var minute = Math.floor((state.runtime.lastCheckAt || Date.now()) / 60000);
+    var minute = Math.floor((state.runtime.lastCheckAt || Date.now()) / 300000);
     return 'https://static-cdn.jtvnw.net/previews-ttv/live_user_' +
       encodeURIComponent(fav.channel) + '-440x248.jpg?t=' + minute;
   }
@@ -369,6 +372,7 @@
   var importShowAll = false;
 
   function renderImport(state) {
+    if (!els.importStatus || !els.importCandidates) return;
     els.importStatus.textContent = state.runtime.importStatus || '';
     var raw = state.runtime.importCandidates;
     if (!raw || !raw.length) {
@@ -385,10 +389,17 @@
         : item;
     });
     var online = candidates.filter(function (c) { return c.online === true; });
-    // Só os online aparecendo; se ninguém estiver online, só 10.
-    var visible = importShowAll
-      ? candidates
-      : (online.length ? online : candidates.slice(0, 10));
+    var checking = candidates.some(function (c) { return c.online === null; });
+    // Enquanto confere quem está online, não mostra lista pela metade
+    // (ela mudava e resetava as marcações). Depois: só os online, ou
+    // só 10 se ninguém estiver online.
+    var visible = checking && !importShowAll && !online.length
+      ? []
+      : checking && !importShowAll
+        ? online
+        : importShowAll
+        ? candidates
+        : (online.length ? online : candidates.slice(0, 10));
 
     var existing = new Set(state.favorites.map(function (f) { return L.channelKey(f); }));
     var signature = visible.map(function (c) {
@@ -403,7 +414,16 @@
     if (signature === lastImportSignature) return; // não reseta suas marcações
     var isNewList = lastImportSignature === '';
     lastImportSignature = signature;
+    var previouslyChecked = {};
+    els.importList.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+      previouslyChecked[box.value] = box.checked;
+    });
     els.importList.innerHTML = '';
+    if (!visible.length) {
+      var waiting = document.createElement('p');
+      waiting.textContent = '⏳ Conferindo quem está online...';
+      els.importList.appendChild(waiting);
+    }
     visible.forEach(function (candidate) {
       var channel = candidate.channel;
       var already = existing.has('twitch:' + channel);
@@ -412,7 +432,7 @@
       var checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.value = channel;
-      checkbox.checked = !already;
+      checkbox.checked = channel in previouslyChecked ? previouslyChecked[channel] : !already;
       checkbox.disabled = already;
       var name = document.createElement('span');
       name.textContent = channel +
@@ -423,7 +443,7 @@
       els.importList.appendChild(label);
     });
     if (isNewList) {
-      els.importCandidates.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      els.importCandidates.scrollIntoView({ block: 'center' });
     }
   }
 
@@ -628,11 +648,42 @@
     els.statFavorites.textContent = state.favorites.length +
       (state.favorites.length === 1 ? ' favorito' : ' favoritos');
     els.statOnline.textContent = onlineCount + ' online agora';
+    var ps = state.runtime.playerStatus;
+    if (!enabled || !state.runtime.currentKey) {
+      els.statPlayer.textContent = 'player: —';
+    } else if (!ps || Date.now() - (ps.at || 0) > 45000) {
+      els.statPlayer.textContent = '📺 player: sem sinal ainda';
+    } else if (!ps.exists) {
+      els.statPlayer.textContent = '📺 player: carregando...';
+    } else if (ps.paused) {
+      els.statPlayer.textContent = '⏸️ player pausado';
+    } else if (ps.advancing) {
+      els.statPlayer.textContent = '▶️ player tocando' + (ps.muted ? ' (mutado)' : ' (com som!)') +
+        (ps.width ? ' · ' + ps.width + 'px' : '');
+    } else {
+      els.statPlayer.textContent = '▶️ player aberto, conferindo...';
+    }
     els.onlineSummary.textContent = onlineCount > 0
       ? onlineCount + ' ao vivo'
       : 'ninguém ao vivo';
     els.onlineSummary.className = 'pill' + (onlineCount > 0 ? ' pill-live' : ' pill-muted');
     els.openCurrent.hidden = !(enabled && state.runtime.currentKey);
+    // Live dentro do painel: página real da Twitch embutida, mutada.
+    var liveKey = enabled ? state.runtime.currentKey : null;
+    var liveChannel = liveKey && liveKey.indexOf('twitch:') === 0
+      ? liveKey.slice('twitch:'.length) : null;
+    els.livePanel.hidden = !liveChannel;
+    if (liveChannel && els.liveFrameWrap.dataset.channel !== liveChannel) {
+      els.liveFrameWrap.dataset.channel = liveChannel;
+      els.liveFrameWrap.innerHTML = '<iframe title="Live no lurk (mutada)" ' +
+        'src="https://www.twitch.tv/' + encodeURIComponent(liveChannel) +
+        '#lurk-favoritos" allow="autoplay; encrypted-media; fullscreen" ' +
+        'allowfullscreen style="width:100%;height:420px;border:0;border-radius:12px"></iframe>';
+    }
+    if (!liveChannel) {
+      els.liveFrameWrap.dataset.channel = '';
+      els.liveFrameWrap.innerHTML = '';
+    }
     els.lastCheck.textContent = state.runtime.lastCheckAt
       ? 'Última verificação: ' + new Date(state.runtime.lastCheckAt).toLocaleTimeString('pt-BR') +
         ' · A aba de lurk trabalha em segundo plano e nunca é trazida para a frente.'
@@ -805,19 +856,19 @@
     });
   });
 
-  els.importFollowsBtn.addEventListener('click', function () {
+  if (els.importFollowsBtn) els.importFollowsBtn.addEventListener('click', function () {
     els.importStatus.textContent = 'Abrindo sua lista de canais seguidos em segundo plano...';
     send({ type: 'import-follows-start' });
   });
-  els.importSelectAll.addEventListener('click', function () {
+  if (els.importSelectAll) els.importSelectAll.addEventListener('click', function () {
     els.importList.querySelectorAll('input[type="checkbox"]:not(:disabled)')
       .forEach(function (cb) { cb.checked = true; });
   });
-  els.importSelectNone.addEventListener('click', function () {
+  if (els.importSelectNone) els.importSelectNone.addEventListener('click', function () {
     els.importList.querySelectorAll('input[type="checkbox"]')
       .forEach(function (cb) { cb.checked = false; });
   });
-  els.importAddBtn.addEventListener('click', function () {
+  if (els.importAddBtn) els.importAddBtn.addEventListener('click', function () {
     var channels = Array.from(
       els.importList.querySelectorAll('input[type="checkbox"]:checked')
     ).map(function (cb) { return cb.value; });
@@ -832,16 +883,16 @@
     lastGridSignature = '';
     if (currentState) render(currentState);
   });
-  els.importToggleAll.addEventListener('click', function () {
+  if (els.importToggleAll) els.importToggleAll.addEventListener('click', function () {
     importShowAll = !importShowAll;
     lastImportSignature = '';
     if (currentState) renderImport(currentState);
   });
-  els.importCancelBtn.addEventListener('click', function () {
+  if (els.importCancelBtn) els.importCancelBtn.addEventListener('click', function () {
     send({ type: 'import-follows-cancel' });
   });
 
-  els.exportBackupBtn.addEventListener('click', function () {
+  if (els.exportBackupBtn) els.exportBackupBtn.addEventListener('click', function () {
     chrome.runtime.sendMessage({ type: 'export-backup' }).then(function (response) {
       if (!response || !response.backup) return;
       var blob = new Blob([JSON.stringify(response.backup, null, 2)],
@@ -855,10 +906,10 @@
       els.importStatus.textContent = 'Backup exportado com sua lista e opções.';
     }).catch(function () {});
   });
-  els.importBackupBtn.addEventListener('click', function () {
+  if (els.importBackupBtn) els.importBackupBtn.addEventListener('click', function () {
     els.importBackupFile.click();
   });
-  els.importBackupFile.addEventListener('change', function () {
+  if (els.importBackupFile) els.importBackupFile.addEventListener('change', function () {
     var file = els.importBackupFile.files && els.importBackupFile.files[0];
     els.importBackupFile.value = '';
     if (!file) return;
@@ -880,7 +931,7 @@
     });
   });
 
-  els.dropsCheckBtn.addEventListener('click', function () {
+  if (els.dropsCheckBtn) els.dropsCheckBtn.addEventListener('click', function () {
     els.importStatus.textContent = 'Verificando seus drops em segundo plano...';
     send({ type: 'drops-check-now' });
   });
