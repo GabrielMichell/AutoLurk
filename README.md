@@ -24,6 +24,12 @@ principal.
 
 Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os arquivos do código-fonte ficam na raiz deste repositório (`manifest.json`, `background.js`, `content.js`, `options.html` etc.).
 
+## 📸 O painel do AutoLurk
+
+<p align="center">
+  <img src="docs/painel.png" alt="Painel de configuração do AutoLurk" width="100%">
+</p>
+
 ## Como funciona
 
 1. Você monta a lista de canais favoritos **na ordem de prioridade**
