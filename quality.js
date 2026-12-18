@@ -27,21 +27,28 @@
     sessionStorage.setItem(SESSION_ACTIVE, '1');
     localStorage.setItem('video-quality', JSON.stringify({ default: '160p30' }));
 
-    // Mudo desde o primeiro instante: observa o player nascer e já
-    // muta o vídeo (e zera o volume), para a live nova nunca abrir
-    // com som enquanto o resto da extensão ainda está acordando.
+    // Mudo desde o primeiro instante, sem pesar na página: observa
+    // só até o player nascer (com freio de 500ms entre varreduras,
+    // porque a Twitch muda o DOM o tempo todo) e desliga em seguida.
     var muteVideo = function () {
       var videos = document.querySelectorAll('video');
       for (var i = 0; i < videos.length; i++) {
         if (!videos[i].muted) videos[i].muted = true;
         if (videos[i].volume !== 0) videos[i].volume = 0;
       }
+      return videos.length > 0;
     };
-    muteVideo();
-    var observer = new MutationObserver(muteVideo);
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-    // Depois de 1 minuto o content.js já assumiu o mudo no ciclo dele.
-    setTimeout(function () { observer.disconnect(); }, 60000);
+    if (!muteVideo()) {
+      var lastScan = 0;
+      var observer = new MutationObserver(function () {
+        var now = Date.now();
+        if (now - lastScan < 500) return;
+        lastScan = now;
+        if (muteVideo()) observer.disconnect();
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      setTimeout(function () { observer.disconnect(); }, 20000);
+    }
 
     if (hasMarker) {
       // Tira o marcador da barra de endereços sem recarregar a página.

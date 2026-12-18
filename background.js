@@ -235,7 +235,7 @@ async function checkFavorite(fav) {
 
 async function checkAll(favorites, batchSize) {
   const statuses = {};
-  batchSize = batchSize || 5;
+  batchSize = batchSize || 10;
   for (let i = 0; i < favorites.length; i += batchSize) {
     const batch = favorites.slice(i, i + batchSize);
     const results = await Promise.all(batch.map(checkFavorite));
@@ -900,7 +900,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   // Rede de segurança do mudo: se a aba de lurk (em segundo plano)
   // ficar audível ou terminar de carregar a live nova, muta de novo.
   // Aba ativa não é tocada: se você trouxe pra frente e desmutou, manda você.
-  if (changeInfo.audible === true || changeInfo.status === 'complete') {
+  if (changeInfo.audible === true) {
     enqueue(async () => {
       const state = await getState();
       if (!state.settings.enabled || !state.settings.muteTab) return state;

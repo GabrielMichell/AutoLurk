@@ -1,5 +1,11 @@
 # Changelog — AutoLurk
 
+## v1.7.2 — 18/12/2026
+- Desempenho: o mudo inicial não observa mais a página inteira sem
+  parar (varredura com freio e desligamento ao achar o player),
+  a rede de segurança do mudo só acorda se a aba ficar audível e a
+  verificação completa consulta mais canais em paralelo.
+
 ## v1.7.1 — 18/12/2026
 - Correção reforçada do mudo: ao trocar de live (fechamento/raid),
   a aba já navega mutada, o mudo é reaplicado à força após a troca,
