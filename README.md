@@ -172,6 +172,11 @@ perfil do navegador e deixe o navegador aberto.
 - Importar seguidos e verificar drops dependem do layout atual das
   páginas da Twitch.
 
+## Licença
+
+Código aberto, licença **MIT**: qualquer pessoa pode usar, copiar e
+modificar, mantendo os créditos. Veja o arquivo [LICENSE](LICENSE).
+
 ## Créditos
 
 Feito por **Gabriel Michel** — GitHub: https://github.com/GabrielMichell
