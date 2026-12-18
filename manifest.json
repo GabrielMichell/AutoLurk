@@ -1,0 +1,56 @@
+{
+  "action": {
+    "default_icon": {
+      "128": "icons/icon128.png",
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    },
+    "default_title": "AutoLurk - abrir painel"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.twitch.tv/*"
+      ],
+      "js": [
+        "quality.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.twitch.tv/*",
+        "https://kick.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "description": "Painel bonito com seus canais favoritos e status ao vivo. Mantém no lurk, em segundo plano, a live favorita online de maior prioridade e troca sozinho quando ela fecha ou dá raid. Sem pedir login ou senha: usa a Twitch já logada no seu navegador.",
+  "host_permissions": [
+    "https://www.twitch.tv/*",
+    "https://kick.com/*",
+    "https://decapi.me/*"
+  ],
+  "icons": {
+    "128": "icons/icon128.png",
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png"
+  },
+  "manifest_version": 3,
+  "name": "AutoLurk",
+  "options_page": "options.html",
+  "permissions": [
+    "storage",
+    "tabs",
+    "alarms",
+    "notifications"
+  ],
+  "version": "1.7.0",
+  "author": "Gabriel Michel"
+}

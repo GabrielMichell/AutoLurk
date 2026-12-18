@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoLurk — Painel</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="" width="40" height="40">
+      <div>
+        <h1>AutoLurk</h1>
+        <p>Sua live favorita online, sempre no lurk — em segundo plano.</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div id="account-chip" class="account-chip" title="Conta detectada neste navegador">
+        <span class="account-avatar account-avatar-fallback" id="account-avatar">?</span>
+        <span class="account-text">
+          <strong id="account-name">Twitch não detectada</strong>
+          <small id="account-detail">sem pedir login ou senha</small>
+        </span>
+      </div>
+      <button id="toggle-btn" class="btn btn-primary btn-lg" type="button">▶️ Iniciar lurk</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero card">
+      <div class="hero-main">
+        <span id="status-dot" class="status-dot dot-off"></span>
+        <div>
+          <p id="status-message" class="status-message">Carregando...</p>
+          <p class="hero-meta">
+            <span id="stat-favorites">0 favoritos</span>
+            <span class="sep">•</span>
+            <span id="stat-online">0 online agora</span>
+            <span class="sep">•</span>
+            <span id="stat-next-check">verificação pausada</span>
+          </p>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <button id="check-btn" class="btn" type="button">🔍 Verificar agora</button>
+        <button id="open-current-btn" class="btn" type="button" hidden>📺 Abrir canal do lurk</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>🔄 Importar e exportar canais</h2>
+        <p>Acesso rápido: traga os canais que você segue na Twitch ou salve sua lista em um arquivo.</p>
+      </div>
+      <div class="button-row">
+        <button id="import-follows-btn" class="btn" type="button">📥 Importar da Twitch</button>
+        <button id="export-backup-btn" class="btn" type="button">💾 Exportar backup</button>
+        <button id="import-backup-btn" class="btn" type="button">📂 Importar backup</button>
+        <input id="import-backup-file" type="file" accept="application/json,.json" hidden>
+        <button id="drops-check-btn" class="btn" type="button">🎁 Verificar drops agora</button>
+      </div>
+      <p id="import-status" class="hint"></p>
+      <div id="import-candidates" hidden>
+        <div class="button-row">
+          <button id="import-select-all" class="btn btn-small" type="button">✅ Selecionar todos</button>
+          <button id="import-select-none" class="btn btn-small" type="button">🧹 Limpar seleção</button>
+          <button id="import-add-btn" class="btn btn-primary btn-small" type="button">⭐ Adicionar selecionados</button>
+          <button id="import-toggle-all" class="btn btn-small" type="button">👀 Mostrar todos</button>
+          <button id="import-cancel-btn" class="btn btn-small" type="button">✖️ Cancelar</button>
+        </div>
+        <div id="import-list" class="import-list"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>➕ Adicionar favorito</h2>
+        <p>Cole o link da live ou digite o nome do canal. A ordem da lista é a prioridade.</p>
+      </div>
+      <form id="add-form" class="add-form">
+        <div class="segmented" role="group" aria-label="Plataforma">
+          <button type="button" id="platform-twitch" class="segmented-btn is-active">🟣 Twitch</button>
+          <button type="button" id="platform-kick" class="segmented-btn">🟢 Kick</button>
+        </div>
+        <input id="channel-input" type="text" autocomplete="off" spellcheck="false"
+               placeholder="ex.: twitch.tv/canal ou só o nome do canal">
+        <button type="submit" class="btn btn-primary">⭐ Adicionar</button>
+      </form>
+      <p id="add-error" class="error" hidden></p>
+      <details class="bulk">
+        <summary>📋 Adicionar vários de uma vez</summary>
+        <p class="hint">Um canal ou link por linha, já na ordem de prioridade. Pode misturar Twitch e Kick.</p>
+        <textarea id="bulk-input" rows="5" spellcheck="false"
+          placeholder="https://www.twitch.tv/canal1&#10;canal2&#10;https://kick.com/canal3"></textarea>
+        <button id="bulk-btn" class="btn" type="button">⭐ Adicionar lista</button>
+      </details>
+    </section>
+
+    <section>
+      <div class="section-head section-head-row">
+        <div>
+          <h2>❤️ Meus favoritos</h2>
+          <p>É só arrastar os cards para a ordem que você quer: o primeiro da lista é o favorito principal, e o primeiro online fica no lurk.</p>
+        </div>
+        <span id="online-summary" class="pill pill-muted">—</span>
+      </div>
+      <div id="favorites-grid" class="grid"></div>
+      <div class="button-row favorites-toggle-row">
+        <button id="favorites-toggle-all" class="btn" type="button" hidden>👀 Mostrar todos</button>
+      </div>
+      <div id="empty-state" class="card empty-state" hidden>
+        <p class="empty-title">⭐ Nenhum favorito ainda</p>
+        <p>Adicione os canais que você mais gosta, na ordem de prioridade.
+           Quando você iniciar, eu deixo a primeira live online no lurk, em segundo plano,
+           e troco sozinho se ela fechar ou der raid.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>⚙️ Opções</h2>
+        <p>Pensadas para consumir pouco do PC e não interferir no que você está fazendo.</p>
+      </div>
+      <div class="options-grid">
+        <label class="switch-row">
+          <span>
+            <strong>🚀 Subir de prioridade</strong>
+            <small>Se um favorito maior abrir live, troco para ele — mas espero se você estiver assistindo à aba atual.</small>
+          </span>
+          <input type="checkbox" id="opt-upgrade" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>🔇 Aba de lurk mutada</strong>
+            <small>O player continua tocando em segundo plano; só o som fica desligado.</small>
+          </span>
+          <input type="checkbox" id="opt-mute" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>📌 Fixar aba de lurk</strong>
+            <small>Deixa a aba de lurk fixada no canto do navegador.</small>
+          </span>
+          <input type="checkbox" id="opt-pin" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>🔔 Avisar ao trocar de canal</strong>
+            <small>Notificação discreta do sistema, sem trazer aba para a frente.</small>
+          </span>
+          <input type="checkbox" id="opt-notify" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>🖼️ Prévia da live nos cards</strong>
+            <small>Imagem da transmissão de quem está online. Desligue para economizar internet.</small>
+          </span>
+          <input type="checkbox" id="opt-previews" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>📉 Qualidade mínima no lurk (160p)</strong>
+            <small>Só na aba de lurk, para gastar pouquíssimo PC e internet. As lives que você abre para assistir não são afetadas.</small>
+          </span>
+          <input type="checkbox" id="opt-min-quality" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>💬 Mensagem automática ao entrar</strong>
+            <small>Manda a mensagem abaixo no chat uma vez ao entrar em cada live, com trava anti-spam. Chat restrito a seguidores/inscritos é respeitado.</small>
+          </span>
+          <input type="checkbox" id="opt-auto-message" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>✏️ Mensagem do chat</strong>
+            <small>Ex.: “!lurk”. Vale para Twitch e Kick.</small>
+          </span>
+          <input type="text" id="opt-auto-message-text" class="text-input" maxlength="500"
+                 placeholder="!lurk" autocomplete="off">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>💰 Resgatar bônus de pontos do canal</strong>
+            <small>Clica no baúzinho de bônus quando ele aparecer no chat da aba de lurk.</small>
+          </span>
+          <input type="checkbox" id="opt-claim-points" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>🎁 Avisar quando um drop estiver pronto</strong>
+            <small>Verifico seu inventário da Twitch em segundo plano a cada 30 minutos enquanto o lurk estiver ligado.</small>
+          </span>
+          <input type="checkbox" id="opt-drops-notify" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>🎉 Resgatar drops automaticamente</strong>
+            <small>Além de avisar, resgato os drops prontos por você, sem abrir aba na sua frente.</small>
+          </span>
+          <input type="checkbox" id="opt-drops-auto-claim" class="switch">
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>⏰ Verificar quem está online</strong>
+            <small>Intervalos maiores consomem menos; 1 minuto é o equilíbrio recomendado.</small>
+          </span>
+          <select id="opt-interval" class="select">
+            <option value="30">a cada 30 segundos</option>
+            <option value="60">a cada 1 minuto</option>
+            <option value="120">a cada 2 minutos</option>
+            <option value="180">a cada 3 minutos</option>
+            <option value="300">a cada 5 minutos (mais economia)</option>
+          </select>
+        </label>
+        <label class="switch-row">
+          <span>
+            <strong>🔋 Economia automática</strong>
+            <small>Ninguém online? Verifico só a cada 5 minutos para gastar menos PC. Assim que alguém entrar ao vivo, volto ao ritmo escolhido acima.</small>
+          </span>
+          <input type="checkbox" id="opt-auto-economy" class="switch">
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>📊 Estatísticas de lurk</h2>
+        <p>Quanto tempo você apoiou cada canal, bônus resgatados e o histórico recente. Tudo fica só neste navegador.</p>
+      </div>
+      <div id="stats-summary" class="stats-summary"></div>
+      <div id="stats-list" class="stats-list"></div>
+      <h3 class="history-title">🕘 Histórico recente</h3>
+      <ul id="history-list" class="history-list"></ul>
+    </section>
+
+    <section class="card info-card">
+      <h2>🤝 Como eu trabalho sem te atrapalhar</h2>
+      <ul>
+        <li>🔐 <strong>Nunca peço login ou senha.</strong> Uso a Twitch/Kick já logadas neste navegador; o lurk conta como a sua conta. No topo do painel eu mostro qual conta da Twitch detectei aqui.</li>
+        <li>🌙 <strong>Tudo em segundo plano.</strong> A aba de lurk abre atrás da que você está usando e nunca é trazida para a frente. Trocas de canal acontecem nessa mesma aba escondida.</li>
+        <li>🙌 <strong>Não brigo com você.</strong> Se você fechar a aba de lurk, navegar nela ou estiver assistindo a ela, eu pauso ou espero em vez de trocar na sua frente.</li>
+        <li>🍃 <strong>Leve para o PC.</strong> Entre verificações a extensão dorme; fotos dos canais ficam em cache por 7 dias; prévias só carregam para quem está online e com este painel visível.</li>
+        <li>🎛️ <strong>Automações opcionais, você no controle.</strong> Mensagem automática, resgate de pontos e de drops vêm desligados. A Twitch pode considerar automação desse tipo contrária aos termos dela, então ative só se estiver confortável com isso.</li>
+      </ul>
+      <p class="hint" id="account-help" hidden>
+        Ainda não detectei sua conta da Twitch neste navegador. Faça login normalmente na Twitch
+        (a extensão nunca pede sua senha) e ela aparece aqui automaticamente.
+        <button id="open-twitch-btn" class="btn btn-small" type="button">🟣 Abrir a Twitch</button>
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <p id="last-check"></p>
+    <div class="credits">
+      <span>💜 Feito por <strong>Gabriel Michel</strong></span>
+      <a class="credits-github" href="https://github.com/GabrielMichell"
+         target="_blank" rel="noopener noreferrer">🐙 GitHub: GabrielMichell</a>
+    </div>
+  </footer>
+
+  <script src="logic.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

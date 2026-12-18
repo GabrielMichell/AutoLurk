@@ -1,0 +1,1264 @@
+/*
+ * AutoLurk - service worker.
+ *
+ * Regra central: manter UMA aba de lurk no favorito online de maior
+ * prioridade. Quando ele fecha ou dá raid, troca para o próximo favorito
+ * online (reaproveitando a mesma aba). Se ninguém estiver online, fecha
+ * a aba e continua verificando até alguém abrir live.
+ */
+// Chromium: service worker carrega a lógica assim. Firefox: o manifest
+// lista logic.js antes deste arquivo (background scripts), então aqui
+// ela já existe e o importScripts nem é chamado.
+if (typeof importScripts === 'function' && !self.LurkLogic) {
+  importScripts('logic.js');
+}
+
+const L = self.LurkLogic;
+const STORAGE_KEY = 'lurkState';
+const ALARM_NAME = 'lurk-check';
+const RAID_EXCLUSION_MS = 7 * 24 * 60 * 60 * 1000; // até observar o canal offline
+const OFFLINE_EXCLUSION_MS = 3 * 60 * 1000;
+
+const DEFAULT_STATE = {
+  favorites: [],
+  settings: {
+    enabled: false,
+    checkSeconds: 60,
+    muteTab: true,
+    pinTab: false,
+    upgradePriority: true,
+    notify: true,
+    showPreviews: true,
+    minQuality: true,
+    autoMessageEnabled: false,
+    autoMessageText: '!lurk',
+    claimPoints: false,
+    dropsNotify: false,
+    dropsAutoClaim: false,
+    autoEconomy: true
+  },
+  runtime: {
+    currentKey: null,
+    currentTabId: null,
+    statuses: {},
+    cooldownUntil: {},
+    lastCheckAt: 0,
+    statusMessage: 'Parado. Adicione seus favoritos e aperte Iniciar.',
+    expectedCloseTabIds: [],
+    navigatingToKey: null,
+    pendingRaidKey: null,
+    pendingRaidAt: 0,
+    lastEndedKey: null,
+    lastEndedAt: 0,
+    twitchAccount: null,
+    autoMessage: { lastByKey: {}, lastGlobalAt: 0 },
+    stats: {
+      sessions: [],
+      events: [],
+      currentSession: null,
+      pointsClaimed: {},
+      pointsAmountByKey: {},
+      pointsTotalAmount: 0,
+      dropsClaimed: 0,
+      dropsByKey: {}
+    },
+    importCandidates: null,
+    importStatus: '',
+    importTabId: null,
+    drops: { lastCheckAt: 0, lastClaimable: 0, checkingTabId: null, checkStartedAt: 0 }
+  }
+};
+
+let queue = Promise.resolve();
+function enqueue(fn) {
+  const run = () => Promise.resolve().then(fn);
+  queue = queue.then(run, run);
+  return queue;
+}
+
+function clone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+async function getState() {
+  const data = await chrome.storage.local.get(STORAGE_KEY);
+  const saved = data[STORAGE_KEY] || {};
+  const state = clone(DEFAULT_STATE);
+  if (Array.isArray(saved.favorites)) state.favorites = saved.favorites;
+  Object.assign(state.settings, saved.settings || {});
+  Object.assign(state.runtime, saved.runtime || {});
+  // Objetos aninhados: garante os campos novos em estados antigos.
+  state.runtime.autoMessage = Object.assign(
+    { lastByKey: {}, lastGlobalAt: 0 }, state.runtime.autoMessage || {});
+  state.runtime.stats = Object.assign(
+    { sessions: [], events: [], currentSession: null, pointsClaimed: {},
+      pointsAmountByKey: {}, pointsTotalAmount: 0, dropsClaimed: 0, dropsByKey: {} },
+    state.runtime.stats || {});
+  // Migração: bônus antigos só tinham a contagem; estima 50 pontos cada.
+  if (!state.runtime.stats.pointsTotalAmount) {
+    const claimedCount = Object.values(state.runtime.stats.pointsClaimed || {})
+      .reduce((sum, n) => sum + n, 0);
+    state.runtime.stats.pointsTotalAmount = claimedCount * 50;
+  }
+  // Migração única: quem ainda tinha a mensagem padrão antiga
+  // ("no lurzinho") passa para a nova padrão, "!lurk". Quem escreveu
+  // uma mensagem própria não é mexido.
+  if (!state.runtime.defaultMessageMigrated) {
+    state.runtime.defaultMessageMigrated = true;
+    if (state.settings.autoMessageText === 'no lurzinho') {
+      state.settings.autoMessageText = '!lurk';
+    }
+  }
+  state.runtime.drops = Object.assign(
+    { lastCheckAt: 0, lastClaimable: 0, checkingTabId: null, checkStartedAt: 0 },
+    state.runtime.drops || {});
+  return state;
+}
+
+async function saveState(state) {
+  await chrome.storage.local.set({ [STORAGE_KEY]: state });
+  return state;
+}
+
+function favoriteByKey(state, key) {
+  return state.favorites.find((f) => L.channelKey(f) === key) || null;
+}
+
+function displayName(fav) {
+  return fav ? fav.channel : '?';
+}
+
+/* URL da aba de lurk. Na Twitch, o marcador avisa o quality.js para
+ * presetar 160p só nessa aba. */
+function lurkUrl(state, fav) {
+  const url = L.channelUrl(fav);
+  return fav.platform === 'twitch' && state.settings.minQuality
+    ? url + '#lurk-favoritos'
+    : url;
+}
+
+function recordEvent(state, type, key, detail) {
+  const stats = state.runtime.stats;
+  stats.events.push({ at: Date.now(), type, key: key || null, detail: detail || '' });
+  if (stats.events.length > 200) {
+    stats.events = stats.events.slice(stats.events.length - 200);
+  }
+}
+
+function closeCurrentSession(state, endAt) {
+  const stats = state.runtime.stats;
+  if (!stats.currentSession) return;
+  const session = stats.currentSession;
+  session.end = endAt || Date.now();
+  if (session.end > session.start) stats.sessions.push(session);
+  stats.currentSession = null;
+  const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+  stats.sessions = stats.sessions.filter((s) => s.end > cutoff).slice(-1000);
+}
+
+function startSession(state, key) {
+  const stats = state.runtime.stats;
+  if (stats.currentSession && stats.currentSession.key === key) return;
+  closeCurrentSession(state);
+  stats.currentSession = { key, start: Date.now(), end: null };
+}
+
+function addFavoritesToState(state, items) {
+  const existing = new Set(state.favorites.map((f) => L.channelKey(f)));
+  let added = 0;
+  for (const item of items || []) {
+    const fav = { platform: item.platform, channel: L.cleanChannel(item.channel) };
+    if (!L.isValidChannel(fav.platform, fav.channel)) continue;
+    const key = L.channelKey(fav);
+    if (!existing.has(key)) {
+      state.favorites.push(fav);
+      existing.add(key);
+      added += 1;
+    }
+  }
+  return added;
+}
+
+async function fetchWithTimeout(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    return await fetch(url, Object.assign({}, options || {}, {
+      signal: controller.signal,
+      cache: 'no-store'
+    }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkFavorite(fav) {
+  const checkedAt = Date.now();
+  try {
+    if (fav.platform === 'kick') {
+      const res = await fetchWithTimeout(
+        'https://kick.com/api/v2/channels/' + encodeURIComponent(fav.channel),
+        { headers: { Accept: 'application/json' } }
+      );
+      if (res.status === 404) {
+        return { online: false, detail: 'canal não encontrado', checkedAt };
+      }
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const avatarUrl = data && data.user ? data.user.profile_pic : null;
+      if (data && data.livestream) {
+        const viewers = data.livestream.viewer_count;
+        const thumb = data.livestream.thumbnail;
+        return {
+          online: true,
+          detail: viewers != null ? viewers + ' assistindo' : 'online',
+          checkedAt,
+          avatarUrl: avatarUrl || null,
+          thumbnailUrl: (thumb && thumb.url) || data.livestream.thumbnail_url || null
+        };
+      }
+      return { online: false, detail: 'offline', checkedAt, avatarUrl: avatarUrl || null };
+    }
+
+    // Twitch via DecAPI (API pública feita para bots/comandos de chat).
+    const res = await fetchWithTimeout(
+      'https://decapi.me/twitch/uptime?channel=' + encodeURIComponent(fav.channel) +
+      '&offline_msg=__OFFLINE__'
+    );
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const parsed = L.parseTwitchUptime(await res.text());
+    return { online: parsed.online, detail: parsed.detail, checkedAt };
+  } catch (err) {
+    return { online: null, detail: 'erro ao verificar (' + err.message + ')', checkedAt };
+  }
+}
+
+async function checkAll(favorites, batchSize) {
+  const statuses = {};
+  batchSize = batchSize || 5;
+  for (let i = 0; i < favorites.length; i += batchSize) {
+    const batch = favorites.slice(i, i + batchSize);
+    const results = await Promise.all(batch.map(checkFavorite));
+    batch.forEach((fav, idx) => { statuses[L.channelKey(fav)] = results[idx]; });
+  }
+  return statuses;
+}
+
+/*
+ * Verificação econômica (uso normal, sem painel pedindo tudo): consulta
+ * os favoritos em ordem de prioridade, em lotes, e PARA assim que a
+ * decisão está tomada. Ex.: se o favorito nº 1 está online, não gasta
+ * rede/CPU consultando os outros 39. Canais em exclusão pós-raid são
+ * sempre consultados para saber quando a live deles encerrou de verdade.
+ * O painel continua mostrando o último status conhecido dos demais, e
+ * "Verificar agora" faz a verificação completa.
+ */
+async function checkForDecision(state) {
+  const favorites = state.favorites;
+  const now = Date.now();
+  const cooldown = state.runtime.cooldownUntil || {};
+  const statuses = {};
+  const checked = new Set();
+
+  async function checkList(list) {
+    const todo = list.filter((fav) => !checked.has(L.channelKey(fav)));
+    if (!todo.length) return;
+    const results = await Promise.all(todo.map(checkFavorite));
+    todo.forEach((fav, idx) => {
+      checked.add(L.channelKey(fav));
+      statuses[L.channelKey(fav)] = results[idx];
+    });
+  }
+
+  const cooldownFavs = favorites.filter((fav) => cooldown[L.channelKey(fav)] > now);
+  const currentKey = state.runtime.currentKey;
+  const currentFav = favorites.find((fav) => L.channelKey(fav) === currentKey);
+
+  // Sem subir de prioridade e com lurk ativo: basta saber do canal atual.
+  if (currentFav && !state.settings.upgradePriority &&
+      !(cooldown[currentKey] > now)) {
+    await checkList([currentFav].concat(cooldownFavs));
+    const st = statuses[currentKey];
+    if (st && st.online !== false) return statuses; // online ou desconhecido: fica
+  }
+
+  const batchSize = 5;
+  for (let i = 0; i < favorites.length; i += batchSize) {
+    const batch = favorites.slice(i, i + batchSize);
+    await checkList(i === 0 ? batch.concat(cooldownFavs) : batch);
+    const decided = favorites.some((fav) => {
+      const key = L.channelKey(fav);
+      return checked.has(key) && statuses[key] &&
+        statuses[key].online === true && !(cooldown[key] > now);
+    });
+    if (decided) break;
+  }
+  return statuses;
+}
+
+const AVATAR_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/* Foto do canal sem login nem chave de API. O resultado fica em cache
+ * por 7 dias para não gastar rede/CPU à toa. */
+async function fetchAvatarUrl(fav) {
+  try {
+    if (fav.platform === 'kick') {
+      const res = await fetchWithTimeout(
+        'https://kick.com/api/v2/channels/' + encodeURIComponent(fav.channel),
+        { headers: { Accept: 'application/json' } }
+      );
+      if (!res.ok) return null;
+      const data = await res.json();
+      const url = data && data.user ? data.user.profile_pic : null;
+      return url && /^https:\/\//.test(url) ? url : null;
+    }
+    const res = await fetchWithTimeout(
+      'https://decapi.me/twitch/avatar/' + encodeURIComponent(fav.channel)
+    );
+    if (!res.ok) return null;
+    const url = (await res.text()).trim();
+    return /^https:\/\/static-cdn\.jtvnw\.net\//.test(url) ? url : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function refreshAvatarsInternal(force) {
+  const state = await getState();
+  const now = Date.now();
+  const stale = state.favorites.filter((fav) =>
+    force || !fav.avatarCheckedAt || now - fav.avatarCheckedAt > AVATAR_CACHE_MS);
+  if (!stale.length) return state;
+
+  const batchSize = 5;
+  for (let i = 0; i < stale.length; i += batchSize) {
+    const batch = stale.slice(i, i + batchSize);
+    const urls = await Promise.all(batch.map(fetchAvatarUrl));
+    batch.forEach((fav, idx) => {
+      if (urls[idx]) fav.avatarUrl = urls[idx];
+      fav.avatarCheckedAt = now;
+    });
+  }
+  await saveState(state);
+  return state;
+}
+
+/*
+ * Conta da Twitch já logada no navegador, detectada pelo content script
+ * a partir do cookie público "login" (só o nome de usuário) numa página
+ * da Twitch. Nunca lemos senha nem token de sessão, e nada sai daqui:
+ * é só para mostrar no painel como quem o lurk está contando.
+ */
+async function recordTwitchAccountInternal(login) {
+  const clean = L.cleanChannel(login);
+  if (!L.isValidChannel('twitch', clean)) return getState();
+  const state = await getState();
+  const current = state.runtime.twitchAccount;
+  if (current && current.login === clean && current.avatarUrl) {
+    // Heartbeat chega a cada 15s: só grava de novo a cada 5 minutos
+    // para não ficar acordando o painel à toa.
+    if (Date.now() - (current.detectedAt || 0) > 5 * 60 * 1000) {
+      current.detectedAt = Date.now();
+      await saveState(state);
+    }
+    return state;
+  }
+  state.runtime.twitchAccount = {
+    login: clean,
+    avatarUrl: current && current.login === clean ? current.avatarUrl : null,
+    detectedAt: Date.now()
+  };
+  await saveState(state);
+  if (!state.runtime.twitchAccount.avatarUrl) {
+    const avatarUrl = await fetchAvatarUrl({ platform: 'twitch', channel: clean });
+    const fresh = await getState();
+    if (fresh.runtime.twitchAccount && fresh.runtime.twitchAccount.login === clean) {
+      fresh.runtime.twitchAccount.avatarUrl = avatarUrl;
+      await saveState(fresh);
+      return fresh;
+    }
+  }
+  return state;
+}
+
+/* Abre (ou foca, se já estiver aberto) o painel de configuração.
+ * Só acontece quando você clica no ícone da extensão. */
+async function openDashboardInternal() {
+  const url = chrome.runtime.getURL('options.html');
+  const tabs = await chrome.tabs.query({});
+  const existing = tabs.find((tab) => tab.url === url);
+  if (existing) {
+    await chrome.tabs.update(existing.id, { active: true });
+    if (existing.windowId != null) {
+      try { await chrome.windows.update(existing.windowId, { focused: true }); } catch (e) {}
+    }
+    return existing;
+  }
+  return chrome.tabs.create({ url, active: true });
+}
+
+async function notify(state, title, message) {
+  if (!state.settings.notify) return;
+  try {
+    await chrome.notifications.create('lurk-' + Date.now(), {
+      type: 'basic',
+      iconUrl: 'icons/icon128.png',
+      title,
+      message
+    });
+  } catch (e) { /* notificação é opcional */ }
+}
+
+let lastBadge = null;
+async function updateBadge(state) {
+  const text = !state.settings.enabled ? ''
+    : state.runtime.currentKey ? 'ON' : '...';
+  const color = state.runtime.currentKey ? '#9146ff' : '#666666';
+  const signature = text + '|' + color;
+  if (signature === lastBadge) return;
+  lastBadge = signature;
+  try {
+    await chrome.action.setBadgeText({ text });
+    if (text) await chrome.action.setBadgeBackgroundColor({ color });
+  } catch (e) { /* badge é opcional */ }
+}
+
+/*
+ * Economia automática: com ninguém online, verificar só a cada 5
+ * minutos (a extensão dorme mais e gasta menos PC/rede). Assim que
+ * alguém entra ao vivo e o lurk começa, volta ao ritmo escolhido.
+ */
+function effectiveCheckSeconds(state) {
+  const base = state.settings.checkSeconds || 60;
+  if (state.settings.enabled && state.settings.autoEconomy !== false &&
+      !state.runtime.currentKey && state.runtime.lastCheckAt > 0) {
+    return Math.max(base, 300);
+  }
+  return base;
+}
+
+async function scheduleAlarm(state) {
+  const effective = effectiveCheckSeconds(state);
+  if (state.runtime.effectiveCheckSeconds !== effective) {
+    state.runtime.effectiveCheckSeconds = effective;
+    await saveState(state);
+  }
+  if (!state.settings.enabled) {
+    await chrome.alarms.clear(ALARM_NAME);
+    return;
+  }
+  const period = Math.max(0.5, state.runtime.effectiveCheckSeconds / 60);
+  try {
+    const existing = chrome.alarms.get
+      ? await chrome.alarms.get(ALARM_NAME) : null;
+    if (existing && existing.periodInMinutes === period) return;
+  } catch (e) { /* recria abaixo */ }
+  await chrome.alarms.clear(ALARM_NAME);
+  await chrome.alarms.create(ALARM_NAME, { periodInMinutes: period });
+}
+
+/* Retorna a aba gerenciada se ela ainda existir E ainda for uma página
+ * de canal da Twitch/Kick. Nunca mexe numa aba que virou outra coisa. */
+async function getManagedTab(state) {
+  const tabId = state.runtime.currentTabId;
+  if (tabId == null) return null;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (!tab || !tab.url) return null;
+    if (tab.url === 'about:blank') return tab;
+    return L.parseChannelUrl(tab.url) ? tab : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* Se já houver uma aba aberta no canal escolhido (ex.: você pausou e
+ * retomou, ou o navegador reiniciou), adota ela em vez de abrir outra. */
+async function findExistingTab(fav) {
+  try {
+    const base = L.channelUrl(fav);
+    const tabs = await chrome.tabs.query({ url: [base, base + '/*', base + '?*'] });
+    return tabs.find((tab) => {
+      // Nunca adota a aba que você está vendo agora: mutar/navegar nela
+      // interferiria no que você está fazendo. Nesse caso abrimos uma
+      // aba de lurk separada, em segundo plano.
+      if (tab.active) return false;
+      const parsed = tab.url && L.parseChannelUrl(tab.url);
+      return parsed && L.channelKey(parsed) === L.channelKey(fav);
+    }) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+let lastTabSettings = '';
+async function applyTabSettings(state, tabId) {
+  // Inclui o canal atual: ao trocar de live (raid/fechamento), reaplica
+  // o mudo na mesma aba. Sem isso, a live nova da raid abria desmutada.
+  const signature = tabId + '|' + (state.runtime.currentKey || '') + '|' +
+    !!state.settings.muteTab + '|' + !!state.settings.pinTab;
+  if (signature === lastTabSettings) return;
+  lastTabSettings = signature;
+  try {
+    await chrome.tabs.update(tabId, {
+      muted: !!state.settings.muteTab,
+      pinned: !!state.settings.pinTab
+    });
+  } catch (e) { /* aba pode ter fechado no meio */ }
+}
+
+const DROPS_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
+/*
+ * Drops: de tempos em tempos (30min), abre o inventário da Twitch numa
+ * aba em segundo plano com marcador; o content.js conta os drops
+ * resgatáveis, resgata se você ativou isso, reporta e a aba fecha.
+ * Nada é trazido para a frente e nenhum token é lido: é a sua sessão
+ * já logada fazendo o trabalho na página oficial.
+ */
+async function startDropsCheckInternal(state, force) {
+  const drops = state.runtime.drops;
+  if (drops.checkingTabId != null) return false;
+  if (!force && Date.now() - (drops.lastCheckAt || 0) < DROPS_CHECK_INTERVAL_MS) {
+    return false;
+  }
+  const mode = state.settings.dropsAutoClaim ? 'claim' : 'notify';
+  const tab = await chrome.tabs.create({
+    url: 'https://www.twitch.tv/drops/inventory#lurk-drops-' + mode,
+    active: false
+  });
+  drops.checkingTabId = tab.id;
+  drops.checkStartedAt = Date.now();
+  return true;
+}
+
+async function maybeStartDropsCheck(state) {
+  if (!state.settings.enabled) return;
+  if (!state.settings.dropsNotify && !state.settings.dropsAutoClaim) return;
+  const drops = state.runtime.drops;
+  // Aba de verificação travada há mais de 2min: fecha e libera.
+  if (drops.checkingTabId != null &&
+      Date.now() - (drops.checkStartedAt || 0) > 2 * 60 * 1000) {
+    try { await chrome.tabs.remove(drops.checkingTabId); } catch (e) {}
+    drops.checkingTabId = null;
+    drops.lastCheckAt = Date.now();
+  }
+  try {
+    await startDropsCheckInternal(state, false);
+  } catch (e) { /* tenta no próximo ciclo */ }
+}
+
+async function evaluateInternal(reason) {
+  const state = await getState();
+  const rt = state.runtime;
+
+  if (!state.settings.enabled) {
+    await updateBadge(state);
+    return state;
+  }
+  if (!state.favorites.length) {
+    state.settings.enabled = false;
+    rt.statusMessage = 'Adicione pelo menos um canal favorito para iniciar.';
+    await saveState(state);
+    await scheduleAlarm(state);
+    await updateBadge(state);
+    return state;
+  }
+
+  const previousKey = rt.currentKey;
+  const fullCheck = ['manual', 'start', 'favorites-changed', 'reordered',
+    'backup-imported', 'settings-changed'].includes(reason);
+  const statuses = fullCheck
+    ? await checkAll(state.favorites)
+    : await checkForDecision(state);
+  // Painel mostra o último status conhecido de quem não precisou ser
+  // consultado neste ciclo; a decisão usa só status frescos.
+  const merged = {};
+  for (const fav of state.favorites) {
+    const key = L.channelKey(fav);
+    if (statuses[key]) merged[key] = statuses[key];
+    else if (rt.statuses && rt.statuses[key]) merged[key] = rt.statuses[key];
+  }
+  rt.statuses = merged;
+  rt.lastCheckAt = Date.now();
+
+  // Canal que foi observado offline sai da exclusão pós-raid: a próxima
+  // live dele volta a valer normalmente.
+  for (const key of Object.keys(rt.cooldownUntil)) {
+    if (statuses[key] && statuses[key].online === false) {
+      delete rt.cooldownUntil[key];
+    }
+  }
+
+  const candidate = L.chooseCandidate({
+    favorites: state.favorites,
+    statuses,
+    cooldownUntil: rt.cooldownUntil,
+    currentKey: rt.currentKey,
+    upgradePriority: state.settings.upgradePriority,
+    now: Date.now()
+  });
+
+  let tab = await getManagedTab(state);
+  if (!tab) {
+    rt.currentTabId = null;
+    if (candidate && candidate.key !== rt.currentKey) rt.currentKey = null;
+  }
+
+  // Não interferir: se você está assistindo à aba de lurk agora (aba
+  // ativa na janela em foco) e ela continua online, a subida para um
+  // favorito de maior prioridade espera você sair da aba. Se a live
+  // atual fechar/raider, a troca acontece mesmo assim.
+  if (candidate && tab && rt.currentKey && candidate.key !== rt.currentKey &&
+      statuses[rt.currentKey] && statuses[rt.currentKey].online === true && tab.active) {
+    let windowFocused = false;
+    try {
+      const win = await chrome.windows.get(tab.windowId);
+      windowFocused = !!(win && win.focused);
+    } catch (e) { /* sem janela, segue a troca normal */ }
+    if (windowFocused) {
+      rt.statusMessage = displayName(candidate.fav) + ' abriu live, mas você está assistindo ' +
+        displayName(favoriteByKey(state, rt.currentKey)) +
+        ' agora. Troco quando você sair dessa aba ou a live fechar.';
+      await saveState(state);
+      await scheduleAlarm(state);
+      await updateBadge(state);
+      return state;
+    }
+  }
+
+  if (candidate) {
+    const url = lurkUrl(state, candidate.fav);
+    const tabChannel = tab && tab.url ? L.parseChannelUrl(tab.url) : null;
+    const alreadyThere = tab && tabChannel &&
+      L.channelKey(tabChannel) === candidate.key && tabChannel.isRoot;
+
+    if (!alreadyThere) {
+      rt.navigatingToKey = candidate.key;
+      rt.currentKey = candidate.key;
+      await saveState(state); // registra antes de navegar p/ o onUpdated ignorar
+
+      if (tab) {
+        tab = await chrome.tabs.update(tab.id, { url });
+      } else {
+        tab = await findExistingTab(candidate.fav);
+        if (tab) {
+          const existingChannel = tab.url ? L.parseChannelUrl(tab.url) : null;
+          if (!existingChannel || L.channelKey(existingChannel) !== candidate.key || !existingChannel.isRoot) {
+            tab = await chrome.tabs.update(tab.id, { url });
+          }
+        } else {
+          tab = await chrome.tabs.create({
+            url,
+            active: false,
+            pinned: !!state.settings.pinTab
+          });
+        }
+      }
+      rt.currentTabId = tab.id;
+      rt.navigatingToKey = null;
+    } else {
+      rt.currentKey = candidate.key;
+      rt.currentTabId = tab.id;
+    }
+
+    await applyTabSettings(state, rt.currentTabId);
+    startSession(state, candidate.key);
+    if (previousKey !== candidate.key) {
+      recordEvent(state, previousKey ? 'switch' : 'enter', candidate.key,
+        previousKey ? 'trocou de ' + previousKey : 'entrou no lurk');
+    }
+    rt.statusMessage = candidate.unknown
+      ? 'Mantendo o lurk em ' + displayName(candidate.fav) +
+        ' (não consegui confirmar o status agora).'
+      : 'No lurk: ' + displayName(candidate.fav) +
+        ' (prioridade ' + (candidate.index + 1) + ' de ' + state.favorites.length + ').';
+
+    if (previousKey !== candidate.key) {
+      const prevFav = favoriteByKey(state, previousKey);
+      await notify(
+        state,
+        'AutoLurk',
+        prevFav
+          ? displayName(prevFav) + ' saiu/raidou. Agora no lurk: ' + displayName(candidate.fav) + '.'
+          : 'Agora no lurk: ' + displayName(candidate.fav) + '.'
+      );
+    }
+  } else {
+    // Ninguém online: fecha a aba de lurk e segue verificando.
+    if (tab) {
+      rt.expectedCloseTabIds = Array.from(new Set([...(rt.expectedCloseTabIds || []), tab.id]));
+      rt.currentKey = null;
+      rt.currentTabId = null;
+      await saveState(state);
+      try { await chrome.tabs.remove(tab.id); } catch (e) { /* já fechou */ }
+    } else {
+      rt.currentKey = null;
+      rt.currentTabId = null;
+    }
+    if (previousKey || rt.stats.currentSession) {
+      closeCurrentSession(state);
+      recordEvent(state, 'none-online', previousKey, 'nenhum favorito online');
+    }
+    const waitSeconds = effectiveCheckSeconds(state);
+    rt.statusMessage = 'Nenhum favorito online agora. ' +
+      (waitSeconds >= 300 && state.settings.checkSeconds < 300
+        ? 'Economia automática ligada: verifico a cada 5 minutos '
+        : 'Verifico de novo a cada ' + waitSeconds + 's ') +
+      'e abro o primeiro que entrar ao vivo.';
+    if (previousKey) {
+      await notify(state, 'AutoLurk',
+        'Nenhum favorito online. Continuo verificando e abro o próximo que entrar ao vivo.');
+    }
+  }
+
+  await maybeStartDropsCheck(state);
+  await saveState(state);
+  await scheduleAlarm(state);
+  await updateBadge(state);
+  return state;
+}
+
+async function stopInternal(message) {
+  const state = await getState();
+  const tab = await getManagedTab(state);
+  closeCurrentSession(state);
+  recordEvent(state, 'pause', state.runtime.currentKey, message || 'pausado');
+  state.settings.enabled = false;
+  state.runtime.currentKey = null;
+  state.runtime.currentTabId = null;
+  state.runtime.pendingRaidKey = null;
+  state.runtime.statusMessage = message || 'Pausado. A aba ficou aberta para você.';
+  await saveState(state);
+  await scheduleAlarm(state);
+  await updateBadge(state);
+  if (tab) {
+    // Devolve a aba ao usuário: desmuta e desafixa.
+    try { await chrome.tabs.update(tab.id, { muted: false, pinned: false }); } catch (e) {}
+  }
+  return state;
+}
+
+async function handleStreamEnded(senderTabId, reason) {
+  const state = await getState();
+  const rt = state.runtime;
+  if (!state.settings.enabled) return state;
+  if (senderTabId == null || senderTabId !== rt.currentTabId || !rt.currentKey) return state;
+
+  const endedKey = rt.currentKey;
+  const now = Date.now();
+  if (rt.lastEndedKey === endedKey && now - rt.lastEndedAt < 60000) return state;
+  rt.lastEndedKey = endedKey;
+  rt.lastEndedAt = now;
+
+  if (reason === 'raid') {
+    rt.pendingRaidKey = endedKey;
+    rt.pendingRaidAt = now;
+    rt.cooldownUntil[endedKey] = now + RAID_EXCLUSION_MS;
+  } else {
+    rt.cooldownUntil[endedKey] = now + OFFLINE_EXCLUSION_MS;
+  }
+  recordEvent(state, reason === 'raid' ? 'raid' : 'offline', endedKey,
+    reason === 'raid' ? 'deu raid' : 'live fechou');
+  rt.currentKey = null; // mantém currentTabId: a mesma aba vai p/ o próximo
+  rt.statusMessage = reason === 'raid'
+    ? 'Raid detectada. Procurando o próximo favorito online...'
+    : 'A live fechou. Procurando o próximo favorito online...';
+  await saveState(state);
+  return evaluateInternal(reason);
+}
+
+async function handleTabUrlChanged(tabId, url) {
+  const state = await getState();
+  const rt = state.runtime;
+  if (!state.settings.enabled || tabId !== rt.currentTabId) return state;
+
+  const parsed = L.parseChannelUrl(url);
+  const newKey = parsed ? L.channelKey(parsed) : null;
+
+  if (newKey && (newKey === rt.currentKey || newKey === rt.navigatingToKey)) {
+    return state; // navegação nossa, ou continua no mesmo canal
+  }
+
+  // A aba saiu do canal do lurk.
+  const previousKey = rt.currentKey;
+  const previousFav = favoriteByKey(state, previousKey);
+  const isRaidRedirect = /[?&](referrer|ref)=raid\b/i.test(url) ||
+    (rt.pendingRaidKey === previousKey && Date.now() - rt.pendingRaidAt < 120000);
+
+  if (!parsed) {
+    // Foi para uma página que não é canal (directory, login, outro site):
+    // trata como você assumindo a aba.
+    return stopInternal('Você navegou na aba de lurk, então pausei para não brigar com você. Aperte Iniciar quando quiser retomar.');
+  }
+
+  if (isRaidRedirect) {
+    rt.cooldownUntil[previousKey] = Date.now() + RAID_EXCLUSION_MS;
+    rt.pendingRaidKey = null;
+    rt.currentKey = null;
+    rt.statusMessage = 'Raid detectada. Procurando o próximo favorito online...';
+    await saveState(state);
+    return evaluateInternal('raid-redirect');
+  }
+
+  // Sem sinal de raid: se o canal anterior já está offline, foi o fim da
+  // live/redirecionamento. Se ele continua online, foi navegação manual.
+  if (previousFav) {
+    const status = await checkFavorite(previousFav);
+    if (status.online === true) {
+      return stopInternal('Você trocou de canal na aba de lurk, então pausei para não brigar com você. Aperte Iniciar quando quiser retomar.');
+    }
+    rt.cooldownUntil[previousKey] = Date.now() + RAID_EXCLUSION_MS;
+  }
+  rt.currentKey = null;
+  await saveState(state);
+  return evaluateInternal('channel-changed');
+}
+
+chrome.runtime.onInstalled.addListener((details) => {
+  enqueue(async () => {
+    const state = await getState();
+    // IDs de aba não sobrevivem a reinício do navegador: não confiar.
+    state.runtime.currentTabId = null;
+    state.runtime.navigatingToKey = null;
+    // Atualização da extensão libera a mensagem automática para testar
+    // de novo, sem esperar o cooldown da tentativa anterior.
+    state.runtime.autoMessage = { lastByKey: {}, lastGlobalAt: 0 };
+    await saveState(state);
+    if (details && details.reason === 'install') {
+      await openDashboardInternal();
+    }
+    if (state.settings.enabled) return evaluateInternal('installed');
+    return state;
+  });
+});
+
+chrome.action.onClicked.addListener(() => {
+  enqueue(() => openDashboardInternal());
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  enqueue(async () => {
+    const state = await getState();
+    state.runtime.currentTabId = null;
+    state.runtime.navigatingToKey = null;
+    state.runtime.importTabId = null;
+    state.runtime.drops.checkingTabId = null;
+    await saveState(state);
+    if (state.settings.enabled) return evaluateInternal('startup');
+    return state;
+  });
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM_NAME) enqueue(() => evaluateInternal('alarm'));
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  enqueue(async () => {
+    const state = await getState();
+    const rt = state.runtime;
+    const expected = rt.expectedCloseTabIds || [];
+    if (expected.includes(tabId)) {
+      rt.expectedCloseTabIds = expected.filter((id) => id !== tabId);
+      await saveState(state);
+      return state;
+    }
+    if (tabId === rt.importTabId) {
+      rt.importTabId = null;
+      if (!rt.importCandidates) rt.importStatus = 'Importação cancelada.';
+      await saveState(state);
+      return state;
+    }
+    if (tabId === rt.drops.checkingTabId) {
+      rt.drops.checkingTabId = null;
+      await saveState(state);
+      return state;
+    }
+    if (state.settings.enabled && tabId === rt.currentTabId) {
+      // Você fechou a aba de lurk na mão: pausa em vez de reabrir.
+      closeCurrentSession(state);
+      recordEvent(state, 'pause', rt.currentKey, 'aba de lurk fechada manualmente');
+      state.settings.enabled = false;
+      rt.currentKey = null;
+      rt.currentTabId = null;
+      rt.statusMessage = 'Você fechou a aba de lurk, então pausei. Aperte Iniciar quando quiser retomar.';
+      await saveState(state);
+      await scheduleAlarm(state);
+      await updateBadge(state);
+    }
+    return state;
+  });
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url) {
+    enqueue(() => handleTabUrlChanged(tabId, changeInfo.url));
+  }
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const senderTabId = sender && sender.tab ? sender.tab.id : null;
+
+  const work = enqueue(async () => {
+    const type = message && message.type;
+
+    switch (type) {
+      case 'get-state':
+        return getState();
+
+      case 'start': {
+        const state = await getState();
+        if (!state.favorites.length) {
+          state.runtime.statusMessage = 'Adicione pelo menos um canal favorito para iniciar.';
+          await saveState(state);
+          return state;
+        }
+        state.settings.enabled = true;
+        state.runtime.statusMessage = 'Procurando o favorito online de maior prioridade...';
+        await saveState(state);
+        return evaluateInternal('start');
+      }
+
+      case 'stop':
+        return stopInternal();
+
+      case 'evaluate-now': {
+        const state = await getState();
+        if (!state.settings.enabled) {
+          // Só atualiza os status online/offline da lista, sem abrir aba.
+          state.runtime.statuses = await checkAll(state.favorites);
+          state.runtime.lastCheckAt = Date.now();
+          await saveState(state);
+          return state;
+        }
+        return evaluateInternal('manual');
+      }
+
+      case 'add-favorites': {
+        const state = await getState();
+        addFavoritesToState(state, message.items || []);
+        await saveState(state);
+        // Fotos em segundo plano: o painel atualiza sozinho quando chegarem.
+        enqueue(() => refreshAvatarsInternal(false));
+        if (state.settings.enabled) return evaluateInternal('favorites-changed');
+        state.runtime.statuses = await checkAll(state.favorites);
+        state.runtime.lastCheckAt = Date.now();
+        await saveState(state);
+        return state;
+      }
+
+      case 'remove-favorite': {
+        const state = await getState();
+        state.favorites = state.favorites.filter((f) => L.channelKey(f) !== message.key);
+        delete state.runtime.statuses[message.key];
+        delete state.runtime.cooldownUntil[message.key];
+        await saveState(state);
+        if (state.settings.enabled) return evaluateInternal('favorites-changed');
+        return state;
+      }
+
+      case 'move-favorite': {
+        const state = await getState();
+        const idx = state.favorites.findIndex((f) => L.channelKey(f) === message.key);
+        const target = idx + (message.direction < 0 ? -1 : 1);
+        if (idx >= 0 && target >= 0 && target < state.favorites.length) {
+          const [item] = state.favorites.splice(idx, 1);
+          state.favorites.splice(target, 0, item);
+        }
+        await saveState(state);
+        if (state.settings.enabled) return evaluateInternal('reordered');
+        return state;
+      }
+
+      case 'reorder-favorites': {
+        const state = await getState();
+        const byKey = new Map(state.favorites.map((f) => [L.channelKey(f), f]));
+        const ordered = [];
+        for (const key of message.keys || []) {
+          if (byKey.has(key)) {
+            ordered.push(byKey.get(key));
+            byKey.delete(key);
+          }
+        }
+        for (const fav of byKey.values()) ordered.push(fav);
+        state.favorites = ordered;
+        await saveState(state);
+        if (state.settings.enabled) return evaluateInternal('reordered');
+        return state;
+      }
+
+      case 'refresh-avatars':
+        return refreshAvatarsInternal(!!message.force);
+
+      case 'account-detected':
+        return recordTwitchAccountInternal(message.login);
+
+      case 'update-settings': {
+        const state = await getState();
+        const incoming = message.settings || {};
+        if ([30, 60, 120, 180, 300].includes(incoming.checkSeconds)) {
+          state.settings.checkSeconds = incoming.checkSeconds;
+        }
+        for (const key of ['muteTab', 'pinTab', 'upgradePriority', 'notify', 'showPreviews',
+          'minQuality', 'autoMessageEnabled', 'claimPoints', 'dropsNotify', 'dropsAutoClaim',
+           'autoEconomy']) {
+          if (typeof incoming[key] === 'boolean') state.settings[key] = incoming[key];
+        }
+        if (typeof incoming.autoMessageText === 'string') {
+          state.settings.autoMessageText = incoming.autoMessageText.slice(0, 500);
+        }
+        // Ligar a mensagem ou mudar o texto libera o cooldown, para a
+        // próxima entrada já mandar a mensagem nova.
+        if (incoming.autoMessageEnabled === true ||
+            typeof incoming.autoMessageText === 'string') {
+          state.runtime.autoMessage = { lastByKey: {}, lastGlobalAt: 0 };
+        }
+        await saveState(state);
+        await scheduleAlarm(state);
+        const tab = await getManagedTab(state);
+        if (tab) await applyTabSettings(state, tab.id);
+        if (state.settings.enabled && incoming.upgradePriority === true) {
+          return evaluateInternal('settings-changed');
+        }
+        return state;
+      }
+
+      case 'open-channel': {
+        const state = await getState();
+        const fav = favoriteByKey(state, message.key);
+        if (fav) await chrome.tabs.create({ url: L.channelUrl(fav), active: true });
+        return state;
+      }
+
+      case 'heartbeat': {
+        if (message.twitchLogin) {
+          await recordTwitchAccountInternal(message.twitchLogin);
+        }
+        const state = await getState();
+        const managed = senderTabId != null && senderTabId === state.runtime.currentTabId;
+        const due = state.settings.enabled &&
+          Date.now() - state.runtime.lastCheckAt >= effectiveCheckSeconds(state) * 1000 - 2000;
+        const flags = (s) => ({
+          managed,
+          enabled: s.settings.enabled,
+          currentKey: s.runtime.currentKey,
+          minQuality: s.settings.minQuality,
+          autoMessageEnabled: s.settings.autoMessageEnabled,
+          claimPoints: s.settings.claimPoints,
+          muteTab: s.settings.muteTab
+        });
+        if (due) {
+          const next = await evaluateInternal('heartbeat');
+          return flags(next);
+        }
+        return flags(state);
+      }
+
+      case 'auto-message-request': {
+        const state = await getState();
+        if (!state.settings.enabled || senderTabId !== state.runtime.currentTabId ||
+            !state.runtime.currentKey) {
+          return { send: false, reason: 'not-managed' };
+        }
+        const decision = L.shouldSendAutoMessage({
+          enabled: state.settings.autoMessageEnabled,
+          text: state.settings.autoMessageText,
+          key: state.runtime.currentKey,
+          lastByKey: state.runtime.autoMessage.lastByKey,
+          lastGlobalAt: state.runtime.autoMessage.lastGlobalAt,
+          now: Date.now()
+        });
+        if (decision.send) {
+          // Registra a tentativa já: se o chat estiver restrito e falhar,
+          // não fica tentando de novo e de novo.
+          state.runtime.autoMessage.lastByKey[state.runtime.currentKey] = Date.now();
+          state.runtime.autoMessage.lastGlobalAt = Date.now();
+          await saveState(state);
+        }
+        return decision;
+      }
+
+      case 'auto-message-result': {
+        const state = await getState();
+        recordEvent(state, message.ok ? 'auto-message' : 'auto-message-failed',
+          state.runtime.currentKey,
+          message.ok ? 'mensagem enviada no chat'
+            : ('não consegui enviar no chat' + (message.detail ? ': ' + message.detail : '')));
+        await saveState(state);
+        return state;
+      }
+
+      case 'points-claimed': {
+        const state = await getState();
+        const key = state.runtime.currentKey;
+        if (key && senderTabId === state.runtime.currentTabId) {
+          const stats = state.runtime.stats;
+          const amount = Math.min(1000, Math.max(0, parseInt(message.amount, 10) || 50));
+          stats.pointsClaimed[key] = (stats.pointsClaimed[key] || 0) + 1;
+          stats.pointsAmountByKey[key] = (stats.pointsAmountByKey[key] || 0) + amount;
+          stats.pointsTotalAmount = (stats.pointsTotalAmount || 0) + amount;
+          await saveState(state);
+        }
+        return state;
+      }
+
+      case 'import-follows-start': {
+        const state = await getState();
+        if (state.runtime.importTabId != null) return state;
+        state.runtime.importCandidates = null;
+        state.runtime.importStatus = 'Abrindo sua lista de canais seguidos em segundo plano...';
+        const tab = await chrome.tabs.create({
+          url: 'https://www.twitch.tv/directory/following/channels#lurk-import-follows',
+          active: false
+        });
+        state.runtime.importTabId = tab.id;
+        await saveState(state);
+        return state;
+      }
+
+      case 'import-follows-result': {
+        const state = await getState();
+        const ownLogin = state.runtime.twitchAccount && state.runtime.twitchAccount.login;
+        const channels = L.extractFollowedChannels(message.hrefs || [], ownLogin);
+        // Verifica quem está online para o painel mostrar só os online
+        // (ou só 10, se ninguém estiver online), em vez da lista toda.
+        const statuses = channels.length
+          ? await checkAll(channels.map((channel) => ({ platform: 'twitch', channel })), 15)
+          : {};
+        const candidates = channels.map((channel) => ({
+          channel,
+          online: statuses['twitch:' + channel]
+            ? statuses['twitch:' + channel].online
+            : null
+        }));
+        const onlineCount = candidates.filter((c) => c.online === true).length;
+        state.runtime.importCandidates = candidates;
+        state.runtime.importStatus = !channels.length
+          ? 'Não encontrei canais seguidos. Confira se você está logado na Twitch neste navegador.'
+          : onlineCount > 0
+            ? 'Encontrei ' + channels.length + ' canais seguidos, ' + onlineCount +
+              ' online agora. Mostrando só os online — escolha quais entram nos favoritos.'
+            : 'Encontrei ' + channels.length +
+              ' canais seguidos, nenhum online agora. Mostrando só 10 — escolha quais entram nos favoritos.';
+        const tabId = state.runtime.importTabId;
+        state.runtime.importTabId = null;
+        await saveState(state);
+        if (tabId != null) {
+          try { await chrome.tabs.remove(tabId); } catch (e) {}
+        }
+        return state;
+      }
+
+      case 'import-follows-add': {
+        const state = await getState();
+        const items = (message.channels || []).map((channel) => ({ platform: 'twitch', channel }));
+        const added = addFavoritesToState(state, items);
+        state.runtime.importCandidates = null;
+        state.runtime.importStatus = added
+          ? added + ' canal(is) adicionado(s) aos favoritos.'
+          : 'Nenhum canal novo adicionado (já estavam na lista).';
+        await saveState(state);
+        enqueue(() => refreshAvatarsInternal(false));
+        if (state.settings.enabled) return evaluateInternal('favorites-changed');
+        state.runtime.statuses = await checkAll(state.favorites);
+        state.runtime.lastCheckAt = Date.now();
+        await saveState(state);
+        return state;
+      }
+
+      case 'import-follows-cancel': {
+        const state = await getState();
+        state.runtime.importCandidates = null;
+        state.runtime.importStatus = '';
+        await saveState(state);
+        return state;
+      }
+
+      case 'export-backup': {
+        const state = await getState();
+        return {
+          backup: {
+            app: 'autolurk',
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            favorites: state.favorites.map((f) => ({ platform: f.platform, channel: f.channel })),
+            settings: Object.assign({}, state.settings, { enabled: undefined })
+          }
+        };
+      }
+
+      case 'import-backup': {
+        const state = await getState();
+        const valid = L.validateBackup(message.backup);
+        if (!valid) return { error: 'Arquivo de backup inválido.' };
+        state.favorites = valid.favorites;
+        Object.assign(state.settings, valid.settings);
+        state.runtime.statuses = {};
+        await saveState(state);
+        enqueue(() => refreshAvatarsInternal(false));
+        if (state.settings.enabled) return evaluateInternal('backup-imported');
+        state.runtime.statuses = await checkAll(state.favorites);
+        state.runtime.lastCheckAt = Date.now();
+        await saveState(state);
+        return state;
+      }
+
+      case 'drops-check-now': {
+        const state = await getState();
+        const started = await startDropsCheckInternal(state, true);
+        if (!started) {
+          state.runtime.statusMessage = 'Já estou verificando seus drops em segundo plano...';
+        }
+        await saveState(state);
+        return state;
+      }
+
+      case 'drops-result': {
+        const state = await getState();
+        const drops = state.runtime.drops;
+        const claimable = Math.max(0, parseInt(message.claimable, 10) || 0);
+        const claimed = Math.max(0, parseInt(message.claimed, 10) || 0);
+        drops.lastCheckAt = Date.now();
+        drops.lastClaimable = claimable;
+        const tabId = drops.checkingTabId;
+        drops.checkingTabId = null;
+        if (claimed > 0) {
+          state.runtime.stats.dropsClaimed += claimed;
+          // Atribui ao canal que estava em lurk (estatística por canal).
+          const sessionKey = state.runtime.stats.currentSession &&
+            state.runtime.stats.currentSession.key;
+          if (sessionKey) {
+            const byKey = state.runtime.stats.dropsByKey || {};
+            byKey[sessionKey] = (byKey[sessionKey] || 0) + claimed;
+            state.runtime.stats.dropsByKey = byKey;
+          }
+          recordEvent(state, 'drops-claimed', sessionKey || null,
+            claimed + ' drop(s) resgatado(s)');
+          await notify(state, 'AutoLurk',
+            claimed + ' drop(s) resgatado(s) automaticamente.');
+        } else if (claimable > 0 && state.settings.dropsNotify) {
+          recordEvent(state, 'drops-ready', null, claimable + ' drop(s) pronto(s) para resgatar');
+          await notify(state, 'AutoLurk',
+            'Você tem ' + claimable + ' drop(s) pronto(s) para resgatar no inventário da Twitch.');
+        }
+        await saveState(state);
+        if (tabId != null) {
+          try { await chrome.tabs.remove(tabId); } catch (e) {}
+        }
+        return state;
+      }
+
+      case 'stream-ended':
+        return handleStreamEnded(senderTabId, message.reason === 'raid' ? 'raid' : 'offline');
+
+      default:
+        return getState();
+    }
+  });
+
+  work.then(sendResponse).catch((err) => {
+    sendResponse({ error: String(err && err.message ? err.message : err) });
+  });
+  return true; // resposta assíncrona
+});
