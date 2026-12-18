@@ -18,6 +18,12 @@ online, selo **AO VIVO / Offline**, prioridade e opções. Arraste os cards
 para mudar a ordem dos favoritos — o primeiro da lista é o favorito
 principal.
 
+## ⬇️ Baixar a extensão pronta
+
+**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v1.7.0-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v1.7.0-firefox.zip)**
+
+Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os arquivos do código-fonte ficam na raiz deste repositório (`manifest.json`, `background.js`, `content.js`, `options.html` etc.).
+
 ## Como funciona
 
 1. Você monta a lista de canais favoritos **na ordem de prioridade**
