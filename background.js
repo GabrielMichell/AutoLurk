@@ -84,7 +84,7 @@ async function getState() {
   const data = await chrome.storage.local.get(STORAGE_KEY);
   const saved = data[STORAGE_KEY] || {};
   const state = clone(DEFAULT_STATE);
-  if (Array.isArray(saved.favorites)) state.favorites = saved.favorites;
+  if (Array.isArray(saved.favorites)) state.favorites = saved.favorites.filter((f) => f.platform === 'twitch');
   Object.assign(state.settings, saved.settings || {});
   Object.assign(state.runtime, saved.runtime || {});
   // Objetos aninhados: garante os campos novos em estados antigos.
@@ -234,7 +234,8 @@ async function checkFavorite(fav) {
           detail: viewers != null ? viewers + ' assistindo' : 'online',
           checkedAt,
           avatarUrl: avatarUrl || null,
-          thumbnailUrl: (thumb && thumb.url) || data.livestream.thumbnail_url || null
+          thumbnailUrl: (thumb && (thumb.src || thumb.url)) || data.livestream.thumbnail_url ||
+            (data.id ? 'https://web.kick.com/api/v1/channels/' + data.id + '/thumbnail.jpeg?height=360' : null)
         };
       }
       return { online: false, detail: 'offline', checkedAt, avatarUrl: avatarUrl || null };
@@ -708,7 +709,7 @@ async function evaluateInternal(reason) {
     }
   }
 
-  if (candidate && candidate.fav.platform === 'twitch') {
+  if (candidate) {
     // Modo painel: a live roda dentro do painel, sem aba lá em cima.
     if (tab) {
       try { await chrome.tabs.remove(tab.id); } catch (e) {}
@@ -954,7 +955,7 @@ chrome.runtime.onInstalled.addListener((details) => {
     // de novo, sem esperar o cooldown da tentativa anterior.
     state.runtime.autoMessage = { lastByKey: {}, lastGlobalAt: 0 };
     await saveState(state);
-    if (details && details.reason === 'install') {
+    if (details && (details.reason === 'install' || details.reason === 'update')) {
       await openDashboardInternal();
     }
     if (state.settings.enabled) return evaluateInternal('installed');

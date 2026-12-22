@@ -18,6 +18,7 @@
       </div>
     </div>
     <div class="topbar-actions">
+      <button type="button" id="help-btn" class="help-btn" title="Como funciona">? Como funciona</button>
       <a class="author-card" href="https://github.com/GabrielMichell" target="_blank" rel="noopener noreferrer" title="Abrir o GitHub de Gabriel Michel">
         <img src="icons/avatar-gabriel.png" alt="" width="44" height="44">
         <span class="author-text">
@@ -27,11 +28,29 @@
         </span>
         <span class="author-version" id="author-version"></span>
       </a>
-      <button id="toggle-btn" class="btn btn-primary btn-lg" type="button">▶️ Iniciar lurk</button>
     </div>
   </header>
 
   <main>
+
+    <section class="card" id="help-card" hidden>
+      <h2>❓ Como funciona o AutoLurk</h2>
+      <ol>
+        <li>Adicione seus canais favoritos da Twitch pelo link da live ou nome do canal.</li>
+        <li>Arraste os cards para ordenar: o primeiro da lista é o favorito principal.</li>
+        <li>Aperte <strong>Iniciar lurk</strong>: a live do favorito online de maior prioridade roda aqui dentro do painel, mutada e em 160p, gastando pouquíssimo PC e internet.</li>
+        <li>Se a live fechar ou der raid, troco sozinho para o próximo favorito online. Se um favorito maior abrir live, subo para ele.</li>
+        <li>Não peço login nem senha: uso a Twitch já logada neste navegador, então o lurk conta como a sua conta.</li>
+        <li>Nas opções você liga mensagem automática (!lurk), resgate de bônus de pontos, drops e economia automática.</li>
+      </ol>
+      <h3>🔄 Como atualizar</h3>
+      <ol>
+        <li>Quando sair versão nova, aparece um aviso aqui no painel mostrando o que mudou.</li>
+        <li>Clique em <strong>Baixar atualização</strong>, descompacte o arquivo baixado.</li>
+        <li>Substitua os arquivos na mesma pasta onde a extensão está instalada.</li>
+        <li>Abra a página de extensões do navegador e clique em recarregar no AutoLurk. Seus favoritos e opções continuam salvos.</li>
+      </ol>
+    </section>
     <section class="card" id="update-banner" hidden>
       <p id="update-text"></p>
       <a id="update-link" class="btn btn-primary" href="#" target="_blank" rel="noopener">⬇️ Baixar atualização</a>
@@ -54,6 +73,7 @@
         </div>
       </div>
       <div class="hero-actions">
+        <button id="toggle-btn" class="btn btn-start btn-lg" type="button">▶️ Iniciar lurk</button>
         <button id="check-btn" class="btn" type="button">🔍 Verificar agora</button>
         <button id="open-current-btn" class="btn" type="button" hidden>📺 Abrir canal do lurk</button>
       </div>
@@ -73,22 +93,11 @@
         <p>Cole o link da live ou digite o nome do canal. A ordem da lista é a prioridade.</p>
       </div>
       <form id="add-form" class="add-form">
-        <div class="segmented" role="group" aria-label="Plataforma">
-          <button type="button" id="platform-twitch" class="segmented-btn is-active">🟣 Twitch</button>
-          <button type="button" id="platform-kick" class="segmented-btn">🟢 Kick</button>
-        </div>
         <input id="channel-input" type="text" autocomplete="off" spellcheck="false"
                placeholder="ex.: twitch.tv/canal ou só o nome do canal">
         <button type="submit" class="btn btn-primary">⭐ Adicionar</button>
       </form>
       <p id="add-error" class="error" hidden></p>
-      <details class="bulk">
-        <summary>📋 Importar manualmente por link (um por linha)</summary>
-        <p class="hint">Um canal ou link por linha, já na ordem de prioridade. Pode misturar Twitch e Kick.</p>
-        <textarea id="bulk-input" rows="5" spellcheck="false"
-          placeholder="https://www.twitch.tv/canal1&#10;canal2&#10;https://kick.com/canal3"></textarea>
-        <button id="bulk-btn" class="btn" type="button">⭐ Adicionar lista</button>
-      </details>
     </section>
 
     <section>
@@ -97,7 +106,7 @@
           <h2>❤️ Meus favoritos</h2>
           <p>É só arrastar os cards para a ordem que você quer: o primeiro da lista é o favorito principal, e o primeiro online fica no lurk.</p>
         </div>
-        <span id="online-summary" class="pill pill-muted">—</span>
+        <span><span id="online-summary" class="pill pill-muted">—</span> <span id="offline-summary" class="pill pill-muted">—</span></span>
       </div>
       <div id="favorites-grid" class="grid"></div>
       <div class="button-row favorites-toggle-row">
@@ -169,7 +178,7 @@
         <label class="switch-row">
           <span>
             <strong>✏️ Mensagem do chat</strong>
-            <small>Ex.: “!lurk”. Vale para Twitch e Kick.</small>
+            <small>Ex.: “!lurk”. Vale para a Twitch.</small>
           </span>
           <input type="text" id="opt-auto-message-text" class="text-input" maxlength="500"
                  placeholder="!lurk" autocomplete="off">
@@ -232,7 +241,7 @@
     <section class="card info-card">
       <h2>🤝 Como eu trabalho sem te atrapalhar</h2>
       <ul>
-        <li>🔐 <strong>Nunca peço login ou senha.</strong> Uso a Twitch/Kick já logadas neste navegador; o lurk conta como a sua conta. No topo do painel eu mostro qual conta da Twitch detectei aqui.</li>
+        <li>🔐 <strong>Nunca peço login ou senha.</strong> Uso a Twitch já logada neste navegador; o lurk conta como a sua conta. No topo do painel eu mostro qual conta da Twitch detectei aqui.</li>
         <li>🌙 <strong>Tudo em segundo plano.</strong> A aba de lurk abre atrás da que você está usando e nunca é trazida para a frente. Trocas de canal acontecem nessa mesma aba escondida.</li>
         <li>🙌 <strong>Não brigo com você.</strong> Se você fechar a aba de lurk, navegar nela ou estiver assistindo a ela, eu pauso ou espero em vez de trocar na sua frente.</li>
         <li>🍃 <strong>Leve para o PC.</strong> Entre verificações a extensão dorme; fotos dos canais ficam em cache por 7 dias; prévias só carregam para quem está online e com este painel visível.</li>

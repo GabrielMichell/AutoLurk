@@ -690,3 +690,20 @@ footer { padding-bottom: 34px; color: var(--muted); font-size: 12px; }
 .brand h1{background:linear-gradient(90deg,#37d67a,#8be04e);-webkit-background-clip:text;background-clip:text;color:transparent}
 
 .topbar{justify-content:flex-start;gap:18px;flex-wrap:wrap}
+
+.brand img{background:transparent;box-shadow:none;border-radius:50%}
+.topbar{justify-content:space-between}
+.btn-start{background:linear-gradient(90deg,#1fa855,#37d67a)!important;color:#fff!important}
+.btn-stop{background:linear-gradient(90deg,#c62828,#e53935)!important;color:#fff!important}
+
+.segmented-btn{display:inline-flex;align-items:center;gap:7px}
+
+#platform-twitch.is-active{background:#9146ff!important;color:#fff!important}
+#platform-kick.is-active{background:#0b1a0b!important;color:#53fc18!important;border:1px solid #53fc18}
+
+.platform-badge{display:inline-flex;align-items:center;gap:5px}
+
+#platform-twitch.is-active,#platform-kick.is-active{background:linear-gradient(90deg,#1fa855,#37d67a)!important;color:#fff!important;border-color:#37d67a}
+
+.help-btn{background:linear-gradient(90deg,#7b2ff7,#f107a3);color:#fff;border:0;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer}
+#help-card li{margin:8px 0;line-height:1.5}

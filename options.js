@@ -18,6 +18,7 @@
     updateLink: document.getElementById('update-link'),
     liveFrameWrap: document.getElementById('live-frame-wrap'),
     onlineSummary: document.getElementById('online-summary'),
+    offlineSummary: document.getElementById('offline-summary'),
     grid: document.getElementById('favorites-grid'),
     favoritesToggleAll: document.getElementById('favorites-toggle-all'),
     empty: document.getElementById('empty-state'),
@@ -66,6 +67,7 @@
   };
 
   var platform = 'twitch';
+  var filterPlatforms = { twitch: true };
   var currentState = null;
   var pendingState = null;
   var dragKey = null;
@@ -86,10 +88,9 @@
     if (!state.settings.showPreviews) return null;
     var st = state.runtime.statuses[L.channelKey(fav)];
     if (!st || st.online !== true) return null;
-    if (fav.platform === 'kick') return st.thumbnailUrl || null;
     // Prévia pública da Twitch, atualizada no máximo 1x por minuto e
     // só com este painel visível (ver render()).
-    var minute = Math.floor((state.runtime.lastCheckAt || Date.now()) / 300000);
+    var minute = Math.floor((state.runtime.lastCheckAt || Date.now()) / 60000);
     return 'https://static-cdn.jtvnw.net/previews-ttv/live_user_' +
       encodeURIComponent(fav.channel) + '-440x248.jpg?t=' + minute;
   }
@@ -142,7 +143,8 @@
   }
 
   function renderAccount(state) {
-    var account = els.accountName ? state.runtime.twitchAccount : null;
+    if (!els.accountName) return;
+    var account = state.runtime.twitchAccount;
     if (account && account.login) {
       els.accountName.textContent = '@' + account.login;
       els.accountDetail.textContent = 'Twitch logada neste navegador';
@@ -261,7 +263,9 @@
 
     var badge = document.createElement('span');
     badge.className = 'platform-badge' + (fav.platform === 'kick' ? ' kick' : '');
-    badge.textContent = fav.platform;
+    badge.innerHTML = (fav.platform === 'kick'
+      ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="#53fc18"><path d="M3 2h6v6h3V5h3V2h6v6h-3v3h-3v3h3v3h3v6h-6v-3h-3v-3H9v6H3V2z"/></svg> KICK'
+      : '<svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M4.3 2 2 6.4v15.1h5.7V24h3.1l2.4-2.5h3.9L22 16.7V2H4.3zm15.4 13.5-2.8 2.9h-5.5l-2.3 2.4v-2.4H4.5V4.3h15.2v11.2zM16.7 7.7v5.4h-2.2V7.7h2.2zm-5.8 0v5.4H8.7V7.7h2.2z"/></svg> TWITCH');
     titleRow.appendChild(badge);
     body.appendChild(titleRow);
 
@@ -647,7 +651,9 @@
     els.dot.className = 'status-dot ' +
       (!enabled ? 'dot-off' : state.runtime.currentKey ? 'dot-on' : 'dot-waiting');
     els.status.textContent = state.runtime.statusMessage || '';
-    els.toggle.textContent = enabled ? '⏸️ Pausar lurk' : '▶️ Iniciar lurk';
+    els.toggle.textContent = enabled ? '⏹️ Parar lurk' : '▶️ Iniciar lurk';
+    els.toggle.classList.toggle('btn-stop', enabled);
+    els.toggle.classList.toggle('btn-start', !enabled);
     els.statFavorites.textContent = state.favorites.length +
       (state.favorites.length === 1 ? ' favorito' : ' favoritos');
     els.statOnline.textContent = onlineCount + ' online agora';
@@ -670,18 +676,22 @@
       ? onlineCount + ' ao vivo'
       : 'ninguém ao vivo';
     els.onlineSummary.className = 'pill' + (onlineCount > 0 ? ' pill-live' : ' pill-muted');
+    if (els.offlineSummary) els.offlineSummary.textContent =
+      Math.max(0, state.favorites.length - onlineCount) + ' offline';
     els.openCurrent.hidden = !(enabled && state.runtime.currentKey);
     // Live dentro do painel: página real da Twitch embutida, mutada.
     var liveKey = enabled ? state.runtime.currentKey : null;
-    var liveChannel = liveKey && liveKey.indexOf('twitch:') === 0
-      ? liveKey.slice('twitch:'.length) : null;
+    var livePlatform = liveKey ? liveKey.split(':')[0] : null;
+    var liveChannel = liveKey ? liveKey.slice(livePlatform.length + 1) : null;
     els.livePanel.hidden = !liveChannel;
     if (liveChannel && els.liveFrameWrap.dataset.channel !== liveChannel) {
       els.liveFrameWrap.dataset.channel = liveChannel;
       els.liveFrameWrap.innerHTML = '<iframe title="Live no lurk (mutada)" ' +
-        'src="https://www.twitch.tv/' + encodeURIComponent(liveChannel) +
-        '#lurk-favoritos" allow="autoplay; encrypted-media; fullscreen" ' +
-        'allowfullscreen style="width:100%;height:420px;border:0;border-radius:12px"></iframe>';
+        'src="' + (livePlatform === 'kick'
+          ? 'https://kick.com/' + encodeURIComponent(liveChannel)
+          : 'https://www.twitch.tv/' + encodeURIComponent(liveChannel) + '#lurk-favoritos') +
+        '" allow="autoplay; encrypted-media; fullscreen" ' +
+        'style="width:100%;height:420px;border:0;border-radius:12px"></iframe>';
     }
     if (!liveChannel) {
       els.liveFrameWrap.dataset.channel = '';
@@ -738,16 +748,17 @@
         (fav.avatarUrl || '') + ':' +
         (state.runtime.cooldownUntil[key] > Date.now() ? 'cd' : '');
     }).join(',') + '|' + state.runtime.currentKey + '|' +
-      state.settings.showPreviews + '|' + state.settings.enabled + '|' + favoritesShowAll;
+      state.settings.showPreviews + '|' + state.settings.enabled + '|' + favoritesShowAll + '|' + filterPlatforms.twitch + '|' + Math.floor((state.runtime.lastCheckAt || 0) / 60000);
     if (gridSignature !== lastGridSignature) {
       lastGridSignature = gridSignature;
       els.grid.innerHTML = '';
       // Só os 10 primeiros favoritos aparecendo (botão mostra o resto).
-      var visibleFavorites = favoritesShowAll
-        ? state.favorites
-        : state.favorites.slice(0, 10);
-      visibleFavorites.forEach(function (fav, index) {
-        els.grid.appendChild(renderCard(fav, index, state));
+      var filtered = state.favorites.filter(function (fav) {
+        return filterPlatforms[fav.platform];
+      });
+      var visibleFavorites = favoritesShowAll ? filtered : filtered.slice(0, 10);
+      visibleFavorites.forEach(function (fav) {
+        els.grid.appendChild(renderCard(fav, state.favorites.indexOf(fav), state));
       });
     }
     els.favoritesToggleAll.hidden = state.favorites.length <= 10;
@@ -758,16 +769,6 @@
     updateCountdown();
   }
 
-  function setPlatform(next) {
-    platform = next;
-    els.platformTwitch.classList.toggle('is-active', next === 'twitch');
-    els.platformKick.classList.toggle('is-active', next === 'kick');
-    els.channel.placeholder = next === 'kick'
-      ? 'ex.: kick.com/canal ou só o nome do canal'
-      : 'ex.: twitch.tv/canal ou só o nome do canal';
-  }
-  els.platformTwitch.addEventListener('click', function () { setPlatform('twitch'); });
-  els.platformKick.addEventListener('click', function () { setPlatform('kick'); });
 
   els.toggle.addEventListener('click', function () {
     if (!currentState) return;
@@ -810,7 +811,7 @@
     });
   });
 
-  els.bulkBtn.addEventListener('click', function () {
+  if (els.bulkBtn) els.bulkBtn.addEventListener('click', function () {
     var lines = els.bulkInput.value.split('\n')
       .map(function (s) { return s.trim(); }).filter(Boolean);
     var items = [];
@@ -986,3 +987,10 @@
     }
   });
 })();
+
+  var helpBtn = document.getElementById('help-btn');
+  var helpCard = document.getElementById('help-card');
+  if (helpBtn && helpCard) helpBtn.addEventListener('click', function () {
+    helpCard.hidden = !helpCard.hidden;
+    if (!helpCard.hidden) helpCard.scrollIntoView({ behavior: 'smooth' });
+  });

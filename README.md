@@ -11,20 +11,20 @@ principal.
 
 ## ⬇️ Baixar a extensão pronta
 
-**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.1.2-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.1.2-firefox.zip)**
+**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.4.3-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.4.3-firefox.zip)**
 
 Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os arquivos do código-fonte ficam na raiz deste repositório (`manifest.json`, `background.js`, `content.js`, `options.html` etc.).
 
 ## 📸 O painel do AutoLurk
 
 <p align="center">
-  <img src="docs/painel.png" alt="Painel de configuração do AutoLurk" width="100%">
+  <img src="docs/painel-favoritos.png" alt="Favoritos do AutoLurk" width="100%">
+  <img src="docs/painel-live.png" alt="Live no lurk dentro do painel" width="100%">
 </p>
 
 ## Como funciona
 
 1. Você monta a lista de canais favoritos **na ordem de prioridade**
-   (Twitch e/ou Kick, pode misturar; dá para colar vários links de uma vez
    colando o link da live — ela verifica na hora se está online).
 2. Ao iniciar, a extensão verifica quem está online e abre, numa aba
    **dentro do painel e mutada**, o primeiro favorito online da lista.
@@ -72,7 +72,7 @@ Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os 
 ## Sem login, sem senha
 
 A extensão **nunca pede login ou senha** e não lê token de sessão.
-Ela usa a Twitch/Kick **já logadas neste navegador**: a live do painel é
+Ela usa a Twitch **já logadas neste navegador**: a live do painel é
 uma aba normal do seu navegador, então o lurk conta como a sua conta.
 O painel mostra qual conta da Twitch foi detectada (apenas o cookie
 público `login`, que guarda só o nome de usuário).
@@ -125,14 +125,13 @@ favoritos, opções e estatísticas são mantidos.
 > para distribuição própria). Favoritos e opções ficam salvos no
 > perfil e voltam ao recarregar a extensão.
 
-Para o lurk contar como view, esteja logado na Twitch/Kick nesse mesmo
+Para o lurk contar como view, esteja logado na Twitch nesse mesmo
 perfil do navegador e deixe o navegador aberto.
 
 ## Como ela sabe quem está online
 
 - **Twitch**: API pública DecAPI (`decapi.me/twitch/uptime` e
   `/twitch/avatar`). Nenhuma senha, token ou chave é usada.
-- **Kick**: endpoint público do canal em `kick.com`.
 - **Raid/fechamento**: além da verificação periódica, a extensão observa
   a live do painel (banner de raid, tela de offline, redirecionamento)
   para trocar mais rápido.
@@ -144,9 +143,7 @@ perfil do navegador e deixe o navegador aberto.
   permanente exige assinatura da Mozilla.
 - A troca pode levar até um ciclo de verificação quando o fechamento
   não é detectado na hora pela aba.
-- Se a DecAPI ou o endpoint da Kick saírem do ar, a extensão mantém a
   aba atual e continua tentando; ela não fecha sua live por erro.
-- A qualidade mínima de 160p vale para a Twitch; na Kick ela não é forçada.
 - Verificar drops depende do layout atual das
   páginas da Twitch.
 

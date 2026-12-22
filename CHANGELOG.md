@@ -1,5 +1,49 @@
 # Changelog — AutoLurk
 
+## v2.4.3
+- Botão ? Como funciona no topo, explicando a extensão e como atualizar
+
+## v2.4.2
+- Removida a barrinha vazia ao lado do campo de adicionar canal
+
+## v2.4.1
+- Revisão da remoção da Kick: canais antigos apagados e botão Twitch removido
+
+## v2.4.0
+- Removida a Kick: AutoLurk agora é só Twitch
+
+## v2.3.2
+- Kick só dentro do painel, sem aba extra e mutada
+
+## v2.3.1
+- Botões Twitch/Kick viram filtro da lista, verdes quando ativados
+- Prévia da live da Kick no card
+- Prévias atualizam a cada minuto
+
+## v2.3.0
+- Lurk da Kick dentro do painel, igual ao da Twitch
+- Selo da plataforma com logo e nome em cada card
+
+## v2.2.4
+- Removida a importação manual por lista
+- Corrigido o aviso de erro da live embutida
+- Contador de canais offline ao lado do ao vivo
+
+## v2.2.3
+- Painel reabre sozinho ao recarregar ou atualizar a extensão
+- Botão Twitch roxo da marca com logo branca; Kick escuro com verde neon
+
+## v2.2.2
+- Logos da Twitch e da Kick nos botões de plataforma
+
+## v2.2.1
+- Corrige os cards dos favoritos que não apareciam no painel
+
+## v2.2.0
+- Favoritos não somem mais ao atualizar (ID fixo da extensão)
+- Botão Iniciar lurk verde no cartão de status; Parar lurk vermelho
+- Cartão do autor na direita do topo e logo sem quadrado em volta
+
 ## v2.1.2
 - Aviso de atualização com passo a passo e o que mudou
 - Logo bem maior no painel e nome AutoLurk em verde

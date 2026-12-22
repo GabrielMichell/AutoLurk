@@ -24,8 +24,7 @@
     },
     {
       "matches": [
-        "https://www.twitch.tv/*",
-        "https://kick.com/*"
+        "https://www.twitch.tv/*"
       ],
       "js": [
         "content.js"
@@ -37,7 +36,6 @@
   "description": "Painel bonito com seus canais favoritos e status ao vivo. Mantém no lurk, em segundo plano, a live favorita online de maior prioridade e troca sozinho quando ela fecha ou dá raid. Sem pedir login ou senha: usa a Twitch já logada no seu navegador.",
   "host_permissions": [
     "https://www.twitch.tv/*",
-    "https://kick.com/*",
     "https://decapi.me/*",
     "https://github.com/*",
     "https://raw.githubusercontent.com/*"
@@ -57,9 +55,10 @@
     "notifications",
     "declarativeNetRequestWithHostAccess"
   ],
-  "version": "2.1.2",
+  "version": "2.4.3",
   "author": "Gabriel Michel",
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://www.twitch.tv;"
-  }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA33SGCdwMJPFtWhypimGpKbRtBHhEdLZ6JW62EYJhUtOfm7TFPD3NyExs/l/um7lhp8B4XEyoZnoQQf1UywA4+Dam3JsE+HVgQ5h+sqyVtAmyywVJf1lzqRc5UPd0zssb9AR2+3DN6izVaI4DZbD4XiWSkNvdoHRnAY2YLOgyDOy7Q0nUn3GB47sRsvjjRMsxdkGwFtPtfMoZsbzX9ndITIOoxGqUpP3eRP6Z9yr+aEH9kD45Logr2ltHOZH4/DsfLzAl2jg9kdjP6NWkvgsLbKPCxvzLVHdqZSvYA3/5qqJc+4UnxVIJ+Y3Vr499LmNhejqUUWDn823BOT9eaGrhkQIDAQAB"
 }
