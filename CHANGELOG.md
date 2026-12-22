@@ -1,5 +1,8 @@
 # Changelog — AutoLurk
 
+## v2.4.4
+- Teste do aviso de atualização: se você está vendo isto no painel, funcionou
+
 ## v2.4.3
 - Botão ? Como funciona no topo, explicando a extensão e como atualizar
 
