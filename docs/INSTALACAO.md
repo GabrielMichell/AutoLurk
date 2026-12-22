@@ -5,7 +5,6 @@ Leva uns 2 minutos. 🙂
 
 > **Antes de começar**
 >
-> - Esteja **logado na Twitch** (e/ou na Kick) no navegador onde vai
 >   instalar — é assim que o lurk conta como a sua conta. A extensão
 >   **nunca pede login nem senha**.
 > - Não apague a pasta descompactada depois: a extensão roda a partir

@@ -18,7 +18,6 @@ repositório — mas o código é o mesmo do pacote Chromium/Firefox.
 3. O Xcode abre com um projeto novo. Rode o projeto (▶) uma vez para
    registrar a extensão.
 4. No Safari, ative em **Ajustes → Extensões → AutoLurk** e permita o
-   acesso a `twitch.tv`, `kick.com` e `decapi.me` quando ele pedir.
 
 ## Limitações no Safari
 
