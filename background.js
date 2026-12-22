@@ -1203,7 +1203,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             .some((n, i) => n > (current.split('.').map(Number)[i] || 0) &&
               latest.split('.').map(Number).slice(0, i)
                 .every((m, j) => m === (current.split('.').map(Number)[j] || 0)));
-          return { update: newer ? { version: latest, url: data.html_url } : null };
+          return { update: newer ? { version: latest, url: data.html_url, notes: String(data.body || '').slice(0, 600) } : null };
         } catch (e) { return { update: null }; }
       }
 

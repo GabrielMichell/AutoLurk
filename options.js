@@ -979,7 +979,9 @@
   send({ type: 'check-update' }).then(function (result) {
     if (result && result.update) {
       els.updateText.textContent = '🔄 Tem atualização do AutoLurk: v' +
-        result.update.version + '. Baixe, substitua os arquivos na mesma pasta e recarregue a extensão — seus favoritos e opções ficam intactos.';
+        result.update.version + '. ' +
+        (result.update.notes ? 'O que mudou: ' + result.update.notes + ' ' : '') +
+        'Baixe, substitua os arquivos na mesma pasta e recarregue a extensão — seus favoritos e opções ficam intactos.';
       els.updateLink.href = result.update.url;
       els.updateBanner.hidden = false;
     }
