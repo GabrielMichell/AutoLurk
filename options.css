@@ -680,3 +680,9 @@ footer { padding-bottom: 34px; color: var(--muted); font-size: 12px; }
 .fav-actions .spacer { flex: 1; }
 .icon-btn { white-space: nowrap; flex: none; }
 .favorites-toggle-row { justify-content: center; margin-top: 16px; }
+
+.author-card{display:flex;align-items:center;gap:10px;padding:8px 14px;border:1px solid rgba(255,255,255,.18);border-radius:14px;background:rgba(20,30,60,.55);color:#fff;text-decoration:none}
+.author-card img{border-radius:50%}
+.author-text{display:flex;flex-direction:column;line-height:1.15}
+.author-text small{opacity:.75}
+.author-version{align-self:flex-start;opacity:.7;font-size:12px}

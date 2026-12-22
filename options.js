@@ -966,6 +966,7 @@
   // Contador leve: 1x por segundo, só com o painel visível, só texto.
   setInterval(updateCountdown, 1000);
 
+  document.getElementById('author-version').textContent = 'v' + chrome.runtime.getManifest().version;
   send({ type: 'get-state' }).then(function (state) {
     if (!state || state.error) return;
     send({ type: 'refresh-avatars' });
