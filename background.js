@@ -1192,18 +1192,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       case 'check-update': {
         try {
+          // Sem API do GitHub (ela tem limite e devolve erro): segue o
+          // redirecionamento da página da última release e lê a versão.
           const res = await fetchWithTimeout(
-            'https://api.github.com/repos/GabrielMichell/AutoLurk/releases/latest',
-            { headers: { Accept: 'application/vnd.github+json' } });
-          if (!res.ok) return { update: null };
-          const data = await res.json();
-          const latest = String(data.tag_name || '').replace(/^v/, '');
+            'https://github.com/GabrielMichell/AutoLurk/releases/latest');
+          const match = /\/releases\/tag\/v?([0-9.]+)/.exec(res.url || '');
+          if (!match) return { update: null };
+          const latest = match[1];
           const current = chrome.runtime.getManifest().version;
-          const newer = latest && latest.split('.').map(Number)
-            .some((n, i) => n > (current.split('.').map(Number)[i] || 0) &&
-              latest.split('.').map(Number).slice(0, i)
-                .every((m, j) => m === (current.split('.').map(Number)[j] || 0)));
-          return { update: newer ? { version: latest, url: data.html_url, notes: String(data.body || '').slice(0, 600) } : null };
+          const a = latest.split('.').map(Number);
+          const b = current.split('.').map(Number);
+          let newer = false;
+          for (let i = 0; i < Math.max(a.length, b.length); i++) {
+            if ((a[i] || 0) > (b[i] || 0)) { newer = true; break; }
+            if ((a[i] || 0) < (b[i] || 0)) break;
+          }
+          return { update: newer
+            ? { version: latest, url: res.url, notes: '' } : null };
         } catch (e) { return { update: null }; }
       }
 
