@@ -973,9 +973,7 @@
       (state.runtime.effectiveCheckSeconds || state.settings.checkSeconds) * 1000;
     if (state.favorites.length && stale) send({ type: 'evaluate-now' });
   });
-})();
-
-  // Aviso de atualização: confere o GitHub ao abrir o painel.
+// Aviso de atualização: confere o GitHub ao abrir o painel.
   send({ type: 'check-update' }).then(function (result) {
     if (result && result.update) {
       els.updateText.textContent = '🔄 Tem atualização do AutoLurk: v' +
@@ -986,3 +984,4 @@
       els.updateBanner.hidden = false;
     }
   });
+})();
