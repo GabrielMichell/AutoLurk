@@ -56,7 +56,7 @@
     "notifications",
     "declarativeNetRequestWithHostAccess"
   ],
-  "version": "2.0.9",
+  "version": "2.1.0",
   "author": "Gabriel Michel",
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://www.twitch.tv;"
