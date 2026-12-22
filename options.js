@@ -142,7 +142,7 @@
   }
 
   function renderAccount(state) {
-    var account = state.runtime.twitchAccount;
+    var account = els.accountName ? state.runtime.twitchAccount : null;
     if (account && account.login) {
       els.accountName.textContent = '@' + account.login;
       els.accountDetail.textContent = 'Twitch logada neste navegador';
@@ -979,8 +979,8 @@
     if (result && result.update) {
       els.updateText.textContent = '🔄 Tem atualização do AutoLurk: v' +
         result.update.version + '. ' +
-        (result.update.notes ? 'O que mudou: ' + result.update.notes + ' ' : '') +
-        'Baixe, substitua os arquivos na mesma pasta e recarregue a extensão — seus favoritos e opções ficam intactos.';
+        (result.update.notes ? '\n\nO que mudou:\n' + result.update.notes : '') +
+        '\n\nComo atualizar:\n1. Clique em Baixar atualização e baixe o arquivo do seu navegador.\n2. Descompacte e copie os arquivos de dentro da pasta.\n3. Cole na pasta da extensão, substituindo os antigos.\n4. Abra a página de extensões do navegador e clique em recarregar (setinha circular) no AutoLurk.\nSeus favoritos e opções ficam intactos.';
       els.updateLink.href = result.update.url;
       els.updateBanner.hidden = false;
     }

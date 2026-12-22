@@ -23,7 +23,7 @@ FILES = [
     "background.js", "content.js", "logic.js", "quality.js",
     "options.html", "options.css", "options.js", "README.md",
     "docs/INSTALACAO.md", "docs/SAFARI.md",
-    "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/avatar-gabriel.png",
+    "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "icons/avatar-gabriel.png", "icons/logo.png",
 ]
 
 

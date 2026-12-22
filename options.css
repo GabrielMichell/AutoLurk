@@ -686,3 +686,7 @@ footer { padding-bottom: 34px; color: var(--muted); font-size: 12px; }
 .author-text{display:flex;flex-direction:column;line-height:1.15}
 .author-text small{opacity:.75}
 .author-version{align-self:flex-start;opacity:.7;font-size:12px}
+
+.brand h1{background:linear-gradient(90deg,#37d67a,#8be04e);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+.topbar{justify-content:flex-start;gap:18px;flex-wrap:wrap}

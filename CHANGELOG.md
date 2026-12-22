@@ -1,5 +1,11 @@
 # Changelog — AutoLurk
 
+## v2.1.2
+- Aviso de atualização com passo a passo e o que mudou
+- Logo bem maior no painel e nome AutoLurk em verde
+- Cartão do autor ao lado do nome, botão Iniciar ao lado dele
+- Removido o cartão da conta da Twitch do topo
+
 ## v1.7.3 — 18/12/2026
 - A live agora carrega de verdade em segundo plano, sem precisar
   clicar na aba: o Chrome não descarta mais a aba de lurk, a página

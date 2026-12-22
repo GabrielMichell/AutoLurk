@@ -11,7 +11,7 @@ principal.
 
 ## ⬇️ Baixar a extensão pronta
 
-**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.1.0-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.1.0-firefox.zip)**
+**[⬇️ Baixar para Chrome, Edge, Brave, Opera, Vivaldi e Arc](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.1.2-chromium.zip)** · **[⬇️ Baixar para Firefox](https://github.com/GabrielMichell/AutoLurk/releases/latest/download/autolurk-v2.1.2-firefox.zip)**
 
 Baixou? Siga o [tutorial de instalação passo a passo](docs/INSTALACAO.md). Os arquivos do código-fonte ficam na raiz deste repositório (`manifest.json`, `background.js`, `content.js`, `options.html` etc.).
 

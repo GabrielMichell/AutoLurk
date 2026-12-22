@@ -1207,8 +1207,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             if ((a[i] || 0) > (b[i] || 0)) { newer = true; break; }
             if ((a[i] || 0) < (b[i] || 0)) break;
           }
+          let notes = '';
+          if (newer) {
+            try {
+              const cr = await fetchWithTimeout(
+                'https://raw.githubusercontent.com/GabrielMichell/AutoLurk/main/CHANGELOG.md');
+              const text = await cr.text();
+              const sec = new RegExp('## v' + latest.replace(/\./g, '\\.') +
+                '[^\\n]*\\n([\\s\\S]*?)(?=\\n## |$)').exec(text);
+              if (sec) notes = sec[1].trim().slice(0, 600);
+            } catch (e) { /* sem notas */ }
+          }
           return { update: newer
-            ? { version: latest, url: res.url, notes: '' } : null };
+            ? { version: latest, url: res.url, notes } : null };
         } catch (e) { return { update: null }; }
       }
 
