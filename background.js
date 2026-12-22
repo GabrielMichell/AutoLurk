@@ -1190,6 +1190,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return state;
       }
 
+      case 'check-update': {
+        try {
+          const res = await fetchWithTimeout(
+            'https://api.github.com/repos/GabrielMichell/AutoLurk/releases/latest',
+            { headers: { Accept: 'application/vnd.github+json' } });
+          if (!res.ok) return { update: null };
+          const data = await res.json();
+          const latest = String(data.tag_name || '').replace(/^v/, '');
+          const current = chrome.runtime.getManifest().version;
+          const newer = latest && latest.split('.').map(Number)
+            .some((n, i) => n > (current.split('.').map(Number)[i] || 0) &&
+              latest.split('.').map(Number).slice(0, i)
+                .every((m, j) => m === (current.split('.').map(Number)[j] || 0)));
+          return { update: newer ? { version: latest, url: data.html_url } : null };
+        } catch (e) { return { update: null }; }
+      }
+
       case 'heartbeat': {
         if (message.twitchLogin) {
           await recordTwitchAccountInternal(message.twitchLogin);

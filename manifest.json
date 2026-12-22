@@ -38,7 +38,8 @@
   "host_permissions": [
     "https://www.twitch.tv/*",
     "https://kick.com/*",
-    "https://decapi.me/*"
+    "https://decapi.me/*",
+    "https://api.github.com/*"
   ],
   "icons": {
     "128": "icons/icon128.png",
@@ -55,7 +56,7 @@
     "notifications",
     "declarativeNetRequestWithHostAccess"
   ],
-  "version": "2.0.4",
+  "version": "2.0.5",
   "author": "Gabriel Michel",
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://www.twitch.tv;"

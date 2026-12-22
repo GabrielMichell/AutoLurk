@@ -13,6 +13,9 @@
     statNext: document.getElementById('stat-next-check'),
     statPlayer: document.getElementById('stat-player'),
     livePanel: document.getElementById('live-panel'),
+    updateBanner: document.getElementById('update-banner'),
+    updateText: document.getElementById('update-text'),
+    updateLink: document.getElementById('update-link'),
     liveFrameWrap: document.getElementById('live-frame-wrap'),
     onlineSummary: document.getElementById('online-summary'),
     grid: document.getElementById('favorites-grid'),
@@ -971,3 +974,13 @@
     if (state.favorites.length && stale) send({ type: 'evaluate-now' });
   });
 })();
+
+  // Aviso de atualização: confere o GitHub ao abrir o painel.
+  send({ type: 'check-update' }).then(function (result) {
+    if (result && result.update) {
+      els.updateText.textContent = '🔄 Tem atualização do AutoLurk: v' +
+        result.update.version + '. Baixe, substitua os arquivos na mesma pasta e recarregue a extensão — seus favoritos e opções ficam intactos.';
+      els.updateLink.href = result.update.url;
+      els.updateBanner.hidden = false;
+    }
+  });
